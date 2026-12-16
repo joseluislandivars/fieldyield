@@ -10,6 +10,12 @@ maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
 type LngLat = [number, number];
 
+export type MapApi = {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitRing: (ring: LngLat[]) => void;
+};
+
 type Props = {
   basemap: BasemapId;
   drawing: boolean;
@@ -17,10 +23,13 @@ type Props = {
   tileTemplate: string | null;
   flyToken: number;
   flyTo: { lng: number; lat: number } | null;
+  fitToken: number;
+  fitRing: LngLat[] | null;
+  onReady: (api: MapApi) => void;
   onComplete: (ring: LngLat[]) => void;
 };
 
-export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo, onComplete }: Props) {
+export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo, fitToken, fitRing, onReady, onComplete }: Props) {
   const holder = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
   const draftRef = useRef<LngLat[]>([]);
@@ -28,6 +37,7 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
   const ringRef = useRef(ring);
   const tilesRef = useRef(tileTemplate);
   const onCompleteRef = useRef(onComplete);
+  const onReadyRef = useRef(onReady);
 
   function redraw() {
     paint(mapRef.current, draftRef.current, ringRef.current, tilesRef.current);
@@ -51,7 +61,8 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
 
   useEffect(() => {
     onCompleteRef.current = onComplete;
-  }, [onComplete]);
+    onReadyRef.current = onReady;
+  }, [onComplete, onReady]);
 
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
@@ -62,8 +73,13 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
       zoom: 12,
       attributionControl: { compact: true },
     });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    map.doubleClickZoom.disable();
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: "imperial" }), "bottom-left");
+    onReadyRef.current({
+      zoomIn: () => map.zoomIn(),
+      zoomOut: () => map.zoomOut(),
+      fitRing: (next) => fit(map, next),
+    });
     map.on("load", () => paint(map, draftRef.current, ringRef.current, tilesRef.current));
     map.on("click", (event: MapMouseEvent) => {
       if (!drawingRef.current) return;
@@ -115,6 +131,12 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
     if (!map || !flyTo) return;
     map.flyTo({ center: [flyTo.lng, flyTo.lat], zoom: Math.max(map.getZoom(), 13) });
   }, [flyTo, flyToken]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fitRing || fitRing.length < 3) return;
+    fit(map, fitRing);
+  }, [fitRing, fitToken]);
 
   return (
     <div className="map-shell">
@@ -189,6 +211,14 @@ function setGeo(map: Map, id: string, data: GeoJSON.Feature | GeoJSON.FeatureCol
 
 function ensureLayer(map: Map, id: string, layer: LayerSpecification) {
   if (!map.getLayer(id)) map.addLayer(layer);
+}
+
+function fit(map: Map, ring: LngLat[]) {
+  const first = ring[0];
+  if (!first) return;
+  const bounds = new maplibregl.LngLatBounds(first, first);
+  for (const point of ring) bounds.extend(point);
+  map.fitBounds(bounds, { padding: 80, maxZoom: 16, duration: 700 });
 }
 
 function near(a: LngLat, b: LngLat, map: Map): boolean {

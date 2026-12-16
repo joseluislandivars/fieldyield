@@ -1,3 +1,5 @@
+import { UserError } from "@/lib/geo";
+
 export function chicagoToday(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago",
@@ -45,17 +47,40 @@ export type SeasonWindow = {
   end: string;
 };
 
-export function seasonWindows(plantingDate: string, seasonDays: number): SeasonWindow[] {
-  const year = Number(plantingDate.slice(0, 4));
-  const windows: SeasonWindow[] = [];
-  for (let offset = 0; offset <= 5; offset += 1) {
-    const start = sameMonthDay(plantingDate, year - offset);
-    windows.push({
-      year: year - offset,
-      kind: offset === 0 ? "current" : "prior",
+export function seasonWindows(plantingDate: string, seasonDays: number, includedYears?: number[] | null): SeasonWindow[] {
+  const plantingYear = Number(plantingDate.slice(0, 4));
+  const years = includedYears && includedYears.length > 0
+    ? [...new Set(includedYears)].sort((a, b) => b - a)
+    : [0, 1, 2, 3, 4, 5].map((offset) => plantingYear - offset);
+  return years.map((year) => {
+    const start = sameMonthDay(plantingDate, year);
+    return {
+      year,
+      kind: year === plantingYear ? "current" : "prior",
       start,
       end: addDays(start, seasonDays),
-    });
+    };
+  });
+}
+
+/** Blank means the default seasons. Otherwise only these years are downloaded and modeled. */
+export function parseIncludedYears(text: string, plantingYear: number): number[] | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(/[^0-9]+/).filter(Boolean);
+  if (parts.length === 0 || parts.some((part) => !/^\d{4}$/.test(part))) {
+    throw new UserError("Enter years like 2020, 2022, 2024, 2026.");
   }
-  return windows;
+  const maxYear = new Date().getUTCFullYear() + 1;
+  const years: number[] = [];
+  for (const part of parts) {
+    const year = Number(part);
+    if (year < 2015 || year > maxYear) throw new UserError(`Use years from 2015 through ${maxYear}.`);
+    if (!years.includes(year)) years.push(year);
+  }
+  if (years.length > 12) throw new UserError("List at most 12 years.");
+  if (!years.includes(plantingYear)) {
+    throw new UserError("Include the planting year, or leave the box blank to use this season and the previous five.");
+  }
+  return years;
 }

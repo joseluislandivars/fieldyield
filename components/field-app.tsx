@@ -1,10 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { MapView } from "@/components/map-view";
+import { FileUp, Images, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { CATALOGS } from "@/lib/catalog";
-import { ringAcres, interpretQuery, type LngLat } from "@/lib/geo";
+import { parseIncludedYears, seasonWindows } from "@/lib/dates";
+import { parseFieldFile } from "@/lib/files";
+import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
   formatAcres,
   formatClearDates,
@@ -54,20 +57,25 @@ type YieldPayload = {
 const COLORS = ["#0071e3", "#8e8e93", "#30a14e", "#bf5af2", "#ff9f0a", "#ff375f"];
 
 export function FieldApp() {
+  const mapApi = useRef<MapApi | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const [basemap, setBasemap] = useState<BasemapId>("satellite");
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [searchNote, setSearchNote] = useState("");
   const [flyTo, setFlyTo] = useState<{ lng: number; lat: number } | null>(null);
   const [flyToken, setFlyToken] = useState(0);
+  const [fitRing, setFitRing] = useState<LngLat[] | null>(null);
+  const [fitToken, setFitToken] = useState(0);
   const [drawing, setDrawing] = useState(false);
   const [ring, setRing] = useState<LngLat[] | null>(null);
   const [plantingDate, setPlantingDate] = useState(defaultPlanting);
   const [seasonDays, setSeasonDays] = useState("150");
   const [harvestDate, setHarvestDate] = useState("");
+  const [includedYears, setIncludedYears] = useState("");
   const [cloudPercent, setCloudPercent] = useState(25);
   const [yields, setYields] = useState<Record<number, string>>({});
-  const [layersOpen, setLayersOpen] = useState(false);
+  const [menu, setMenu] = useState<"basemap" | "imagery" | "upload" | null>(null);
   const [layerNote, setLayerNote] = useState("");
   const [scenes, setScenes] = useState<ImageryScene[]>([]);
   const [tileTemplate, setTileTemplate] = useState<string | null>(null);
@@ -75,7 +83,7 @@ export function FieldApp() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<YieldPayload | null>(null);
 
-  const years = useMemo(() => priorYears(plantingDate), [plantingDate]);
+  const years = useMemo(() => priorYears(plantingDate, includedYears), [plantingDate, includedYears]);
   const acres = ring ? ringAcres(ring) : null;
 
   async function searchPlaces(text: string) {
@@ -109,7 +117,7 @@ export function FieldApp() {
   }
 
   async function openLayer(source: string) {
-    setLayersOpen(true);
+    setMenu("imagery");
     setLayerNote("Looking up that layer…");
     setScenes([]);
     const mapBounds = currentBounds(ring, flyTo);
@@ -132,6 +140,12 @@ export function FieldApp() {
 
   async function estimate() {
     setError("");
+    try {
+      parseIncludedYears(includedYears, Number(plantingDate.slice(0, 4)));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Those years could not be used.");
+      return;
+    }
     if (!ring) {
       setError("Draw the field on the map first.");
       return;
@@ -148,6 +162,7 @@ export function FieldApp() {
           seasonDays: Number(seasonDays),
           harvestDate: harvestDate || null,
           cloudPercent,
+          includedYears,
           yields: years.map((year) => ({
             year,
             lbsPerAcre: yields[year]?.trim() ? Number(yields[year]) : null,
@@ -167,6 +182,24 @@ export function FieldApp() {
     }
   }
 
+  async function useFile(file: File) {
+    setMenu(null);
+    setError("");
+    try {
+      const parsed = await parseFieldFile(file);
+      setDrawing(false);
+      setRing(parsed.ring);
+      setFitRing(parsed.ring);
+      setFitToken((token) => token + 1);
+      setSearchNote(parsed.warning ?? (parsed.name ? `Using ${parsed.name} as the field.` : "Using the uploaded boundary as the field."));
+    } catch (caught) {
+      setSearchNote(caught instanceof UserError || caught instanceof Error ? caught.message : "The file could not be used.");
+    }
+  }
+
+  const reading = interpretQuery(query);
+  const coordinateHint = reading.type === "coordinates" ? `${reading.lat.toFixed(2)}°, ${reading.lng.toFixed(2)}°` : "lat, lon";
+
   return (
     <main>
       <MapView
@@ -176,38 +209,45 @@ export function FieldApp() {
         tileTemplate={tileTemplate}
         flyToken={flyToken}
         flyTo={flyTo}
+        fitToken={fitToken}
+        fitRing={fitRing}
+        onReady={(api) => {
+          mapApi.current = api;
+        }}
         onComplete={(next) => {
           setRing(next);
           setDrawing(false);
         }}
       />
-      <div className="topbar">
-        <div className="brand glass">
-          <strong>FieldYield</strong>
-          <span>Cotton lint yield is an estimate only. Method by Dr. Juan A. Landivar.</span>
-        </div>
+      <div className="map-chrome">
         <form
-          className="search glass"
+          className="search-pill glass"
           onSubmit={(event) => {
             event.preventDefault();
             void searchPlaces(query);
           }}
         >
+          <Search className="h-4 w-4 shrink-0" aria-hidden style={{ color: "#6e6e73" }} />
           <input
-            aria-label="Search a place or coordinates"
-            placeholder="Place or coordinates, latitude first"
+            aria-label="Search places or coordinates"
+            placeholder="Search places or coordinates"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
               const interpreted = interpretQuery(event.target.value);
               if (interpreted.type === "coordinates") {
                 setSearchNote(`Latitude ${interpreted.lat.toFixed(5)} degrees, longitude ${interpreted.lng.toFixed(5)} degrees.`);
+              } else if (interpreted.type === "invalid-coordinates") {
+                setSearchNote(interpreted.message);
+              } else {
+                setSearchNote("");
               }
             }}
           />
-          {searchNote ? <p className="note">{searchNote}</p> : null}
-          {places.length > 0 ? (
-            <div className="places">
+          <span className="coord-hint">{coordinateHint}</span>
+          {places.length > 0 || searchNote ? (
+            <div className="places glass">
+              {searchNote ? <p className="note" style={{ padding: "8px 12px" }}>{searchNote}</p> : null}
               {places.map((place) => (
                 <button
                   key={place.id}
@@ -225,75 +265,104 @@ export function FieldApp() {
             </div>
           ) : null}
         </form>
-      </div>
-      <div className="tools">
-        <div className="glass layers">
-          <div className="row" role="group" aria-label="Basemap">
-            {BASEMAP_OPTIONS.map((option) => (
-              <button key={option.id} type="button" className="chip" aria-pressed={basemap === option.id} onClick={() => setBasemap(option.id)}>
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button type="button" className={drawing ? "primary" : "quiet"} aria-pressed={drawing} onClick={() => { setDrawing(true); setRing(null); }}>
-              Draw field
+        <div className="toolbar">
+          <div className="tool-group glass" role="group" aria-label="Zoom">
+            <button type="button" className="tool" data-tip="Zoom in" aria-label="Zoom in" onClick={() => mapApi.current?.zoomIn()}>
+              <Plus className="h-4 w-4" />
             </button>
-            <button type="button" className="quiet" onClick={() => { setDrawing(false); setRing(null); }}>
-              Clear field
-            </button>
-            <button type="button" className="quiet" aria-pressed={layersOpen} onClick={() => setLayersOpen((open) => !open)}>
-              Layers
+            <button type="button" className="tool" data-tip="Zoom out" aria-label="Zoom out" onClick={() => mapApi.current?.zoomOut()}>
+              <Minus className="h-4 w-4" />
             </button>
           </div>
-          <p className="help">
-            {drawing
-              ? "Click corners on the map. Click the first corner again, or double-click, to close the field."
-              : "The map starts in the Texas coastal bend. Search your own field. It is not a saved study field."}
-          </p>
-          {acres != null ? <p className="note">Outline area {formatAcres(acres)}. Acreage is not an input to the yield.</p> : null}
-          {layersOpen ? (
-            <div>
-              <h2>On the map</h2>
-              {CATALOGS.filter((catalog) => catalog.role === "tiles").map((catalog) => (
-                <button key={catalog.id} type="button" className="linkish" style={{ display: "block", width: "100%", marginTop: 6 }} onClick={() => void openLayer(catalog.id)}>
-                  {catalog.label}
-                </button>
-              ))}
-              <h2>Opens another site</h2>
-              {CATALOGS.filter((catalog) => catalog.role === "link").map((catalog) => (
-                <button key={catalog.id} type="button" className="linkish" style={{ display: "block", width: "100%", marginTop: 6 }} onClick={() => void openLayer(catalog.id)}>
-                  {catalog.label}
-                </button>
-              ))}
-              {layerNote ? <p className="help">{layerNote}</p> : null}
-              {scenes.map((scene) => (
-                <div key={scene.id} style={{ marginTop: 8 }}>
-                  <button type="button" className="quiet" onClick={() => setTileTemplate(scene.tileTemplate)} disabled={!scene.tileTemplate}>
-                    {scene.title}
+          <div className="tool-group glass" role="group" aria-label="Field tools">
+            <button type="button" className="tool" data-tip="Map style" aria-label="Map style" aria-pressed={menu === "basemap"} onClick={() => setMenu((current) => current === "basemap" ? null : "basemap")}>
+              <Layers className="h-4 w-4" />
+            </button>
+            <button type="button" className="tool" data-tip={drawing ? "Cancel drawing" : "Draw a field"} aria-label={drawing ? "Cancel drawing" : "Draw a field"} aria-pressed={drawing} onClick={() => { setDrawing((value) => !value); setMenu(null); if (!drawing) setRing(null); }}>
+              <Pentagon className="h-4 w-4" />
+            </button>
+            <button type="button" className="tool" data-tip="Upload an area" aria-label="Upload an area" aria-pressed={menu === "upload"} onClick={() => setMenu((current) => current === "upload" ? null : "upload")}>
+              <FileUp className="h-4 w-4" />
+            </button>
+            <button type="button" className="tool" data-tip="Imagery" aria-label="Imagery" aria-pressed={menu === "imagery"} onClick={() => setMenu((current) => current === "imagery" ? null : "imagery")}>
+              <Images className="h-4 w-4" />
+            </button>
+            {menu === "basemap" ? (
+              <div className="popover glass" role="menu" aria-label="Map style">
+                {BASEMAP_OPTIONS.map((option) => (
+                  <button key={option.id} type="button" className="menu-item" role="menuitemradio" aria-checked={basemap === option.id} onClick={() => { setBasemap(option.id); setMenu(null); }}>
+                    {option.label}
                   </button>
-                  <p className="note">
-                    {scene.acquired ? `Acquired ${scene.acquired}. ` : ""}
-                    {scene.cloudPercent != null ? `Scene cloud cover ${formatCloudPercent(scene.cloudPercent)}. ` : ""}
-                    {scene.tileTemplate ? "Shown as map tiles." : "No tiles. Use the link."}
-                  </p>
-                  {scene.externalUrl && scene.externalLabel ? (
-                    <a href={scene.externalUrl} target="_blank" rel="noreferrer">{scene.externalLabel}</a>
-                  ) : null}
-                </div>
-              ))}
+                ))}
+              </div>
+            ) : null}
+            {menu === "upload" ? (
+              <div className="popover glass">
+                <p className="text-sm" style={{ fontWeight: 600 }}>Boundary</p>
+                <p className="help">GeoJSON, KML, KMZ, or zipped shapefile.</p>
+                <button type="button" className="primary" style={{ marginTop: 12, width: "100%" }} onClick={() => fileRef.current?.click()}>Choose file</button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".geojson,.json,.kml,.kmz,.zip,application/json,application/geo+json,application/zip"
+                  className="hidden"
+                  style={{ display: "none" }}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void useFile(file);
+                  }}
+                />
+              </div>
+            ) : null}
+            {menu === "imagery" ? (
+              <div className="popover glass">
+                <p className="help">On the map</p>
+                {CATALOGS.filter((catalog) => catalog.role === "tiles").map((catalog) => (
+                  <button key={catalog.id} type="button" className="menu-item" onClick={() => void openLayer(catalog.id)}>{catalog.label}</button>
+                ))}
+                <p className="help" style={{ marginTop: 8 }}>Opens another site</p>
+                {CATALOGS.filter((catalog) => catalog.role === "link").map((catalog) => (
+                  <button key={catalog.id} type="button" className="menu-item" onClick={() => void openLayer(catalog.id)}>{catalog.label}</button>
+                ))}
+                {layerNote ? <p className="help">{layerNote}</p> : null}
+                {scenes.map((scene) => (
+                  <div key={scene.id} style={{ marginTop: 8 }}>
+                    <button type="button" className="menu-item" onClick={() => setTileTemplate(scene.tileTemplate)} disabled={!scene.tileTemplate}>{scene.title}</button>
+                    <p className="note">
+                      {scene.acquired ? `Acquired ${scene.acquired}. ` : ""}
+                      {scene.cloudPercent != null ? `Scene cloud cover ${formatCloudPercent(scene.cloudPercent)}. ` : ""}
+                      {scene.tileTemplate ? "Shown as map tiles." : "No tiles. Use the link."}
+                    </p>
+                    {scene.externalUrl && scene.externalLabel ? <a href={scene.externalUrl} target="_blank" rel="noreferrer">{scene.externalLabel}</a> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {drawing ? <p className="hint-pill glass">Click corners. Click the first corner again, or double-click, to close the field.</p> : null}
+          {acres != null ? (
+            <div className="area-pill glass">
+              <span>Field · {formatAcres(acres)}</span>
+              <button type="button" style={{ color: "#6e6e73" }} onClick={() => { setDrawing(false); setRing(null); setFitRing(null); }}>Clear</button>
             </div>
           ) : null}
         </div>
       </div>
-      <section className="panel glass" aria-label="Yield estimate">
+      <div className="sheet-frame">
+      <section className="results-sheet glass" aria-label="Yield estimate">
         <h1>Lint yield estimate</h1>
         <p className="help">The result is an estimate only, in pounds of lint per acre. Dr. Juan A. Landivar developed the method.</p>
         <label className="field">
           Planting date
           <input type="date" value={plantingDate} onChange={(event) => setPlantingDate(event.target.value)} />
         </label>
-        <p className="help">Day 0 is the planting date. Earlier seasons reuse this month and day in each prior year. February 29 uses February 28 in years without that day.</p>
+        <p className="help">Day 0 is the planting date. Every year uses this month and day. February 29 uses February 28 in years without that day.</p>
+        <label className="field">
+          Years to include
+          <input value={includedYears} placeholder="2020, 2022, 2024, 2026" onChange={(event) => setIncludedYears(event.target.value)} />
+        </label>
+        <p className="help">Leave blank for this season and the previous five. A year you leave out is not downloaded and is not part of the field average. Yield is still an estimate only. Method by Dr. Juan A. Landivar.</p>
         <label className="field">
           Season length (days)
           <input inputMode="numeric" value={seasonDays} onChange={(event) => setSeasonDays(event.target.value)} />
@@ -310,7 +379,7 @@ export function FieldApp() {
         </label>
         <p className="help">Satellite dates cloudier than this percent are dropped. NDVI is a unitless index.</p>
         <h2>Past harvested yields, optional</h2>
-        <p className="help">Leave these blank if you do not know the harvest. The percent above or below the field average still shows. Yields are only used to refit the yield equation. You never type the season average NDVI.</p>
+        <p className="help">Leave these blank if you do not know the harvest. The percent above or below the field average still shows, using only the years that are included. You never type the season average NDVI.</p>
         {years.map((year) => (
           <label className="field" key={year}>
             {year} harvested lint yield (lbs/acre)
@@ -325,16 +394,17 @@ export function FieldApp() {
         <button type="button" className="primary" onClick={() => void estimate()} disabled={busy}>
           {busy ? "Reading satellite dates…" : "Estimate lint yield"}
         </button>
-        {busy ? <p className="help">This reads the field and five earlier seasons. It can take a minute. The answer will be in lbs/acre.</p> : null}
+        {busy ? <p className="help">This reads Sentinel-2 for the included years. It can take a minute. The answer will be in lbs/acre.</p> : null}
         {error ? <p className="banner">{error}</p> : null}
         {result ? <Results payload={result} /> : (
           <div className="stat">
             <div className="stat-label">Predicted lint yield</div>
             <div className="stat-value">— <span className="stat-unit">lbs/acre</span></div>
-            <p className="help">Draw a field, then estimate. The comparison to the field average will be a percent, including mid-season, even if past yields are blank.</p>
+            <p className="help">Draw or upload a field, then estimate. The comparison to the field average will be a percent, including mid-season, even if past yields are blank.</p>
           </div>
         )}
       </section>
+      </div>
     </main>
   );
 }
@@ -492,10 +562,15 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
   );
 }
 
-function priorYears(plantingDate: string): number[] {
-  const year = Number(plantingDate.slice(0, 4));
-  if (!Number.isFinite(year)) return [];
-  return [1, 2, 3, 4, 5].map((offset) => year - offset);
+function priorYears(plantingDate: string, includedText: string): number[] {
+  const plantingYear = Number(plantingDate.slice(0, 4));
+  if (!Number.isFinite(plantingYear)) return [];
+  try {
+    const included = parseIncludedYears(includedText, plantingYear);
+    return seasonWindows(plantingDate, 150, included).filter((window) => window.kind === "prior").map((window) => window.year);
+  } catch {
+    return seasonWindows(plantingDate, 150).filter((window) => window.kind === "prior").map((window) => window.year);
+  }
 }
 
 function defaultPlanting(): string {

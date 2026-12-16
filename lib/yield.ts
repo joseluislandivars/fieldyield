@@ -226,7 +226,9 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     if (!current?.ok) {
       percentUnavailable = current?.reason ?? "This season does not have a curve yet.";
     } else if (fittedPriors.length === 0) {
-      percentUnavailable = "None of the five earlier seasons had enough clear dates to build a curve.";
+      percentUnavailable = priors.length === 0
+        ? "No earlier season was included, so there is no field average to compare."
+        : "None of the earlier seasons had enough clear dates to build a curve.";
     } else if (input.todayDaysAfterPlanting < 0) {
       percentUnavailable = "The planting date is still ahead, so there is no season to compare yet.";
     } else {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sameMonthDay, seasonWindows } from "@/lib/dates";
+import { parseIncludedYears, sameMonthDay, seasonWindows } from "@/lib/dates";
 import {
   formatAcres,
   formatClearDates,
@@ -179,6 +179,24 @@ describe("planting date assumption", () => {
     expect(windows.map((window) => window.year)).toEqual([2026, 2025, 2024, 2023, 2022, 2021]);
     expect(windows[1]?.start).toBe("2025-05-01");
     expect(windows[1]?.end).toBe("2025-09-28");
+  });
+
+  it("downloads and models only the listed years, and keeps the previous five when blank", () => {
+    expect(parseIncludedYears("", 2026)).toBeNull();
+    expect(parseIncludedYears("  ", 2026)).toBeNull();
+    const listed = parseIncludedYears("2020, 2022, 2024, 2026", 2026);
+    expect(listed).toEqual([2020, 2022, 2024, 2026]);
+    const windows = seasonWindows("2026-05-01", 150, listed);
+    expect(windows.map((window) => [window.year, window.kind])).toEqual([
+      [2026, "current"],
+      [2024, "prior"],
+      [2022, "prior"],
+      [2020, "prior"],
+    ]);
+    expect(windows.map((window) => window.year)).not.toContain(2025);
+    expect(windows.map((window) => window.year)).not.toContain(2023);
+    expect(windows.map((window) => window.year)).not.toContain(2021);
+    expect(() => parseIncludedYears("2020, 2022", 2026)).toThrow(/planting year/);
   });
 });
 

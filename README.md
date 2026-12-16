@@ -17,13 +17,14 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield 
 ## How to use it
 
 1. Search a place, or type coordinates with **latitude first** (`27.68, -97.75` or `27.68 N, 97.75 W`).
-2. Draw the field. Click corners, then click the first corner again or double-click to close it. There is no acreage, soil, or variety input.
+2. Draw the field, or upload a boundary (GeoJSON, KML, KMZ, or a zipped shapefile). Click corners, then click the first corner again or double-click to close a drawing. There is no acreage, soil, or variety input.
 3. Set the planting date. Day 0 is that date. Days after planting are counted from it.
-4. Leave the season at 150 days, or change the season length or set a harvest date. **150 days is only a rough Texas cotton season.**
-5. Set the cloud-cover limit. It starts at **25 percent**. Dates cloudier than that are dropped.
-6. Optionally enter harvested lint yield, in **lbs/acre**, for earlier seasons. Leave them blank if you do not know the harvest.
+4. Optionally list the years to include, such as `2020, 2022, 2024, 2026`. Leave that box blank to use this season and the previous five. A year you leave out is not downloaded and is not part of the field average.
+5. Leave the season at 150 days, or change the season length or set a harvest date. **150 days is only a rough Texas cotton season.**
+6. Set the cloud-cover limit. It starts at **25 percent**. Dates cloudier than that are dropped.
+7. Optionally enter harvested lint yield, in **lbs/acre**, for the earlier seasons that are included. Leave them blank if you do not know the harvest.
 
-Earlier seasons use the **same planting month and day** in each of the five prior years. February 29 uses February 28 in years that have no February 29.
+Each included year uses the **same planting month and day**. February 29 uses February 28 in years that have no February 29.
 
 ## What you see
 
@@ -40,7 +41,7 @@ For the drawn field, FieldYield reads public Sentinel-2 Collection 1 Level-2A fr
 
 NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`, using the Collection 1 reflectance scale (digital number × 0.0001 − 0.1). The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
 
-That is done for the current season and the **five earlier seasons**.
+That is done for the years you include. Left blank, those years are the current season and the **five earlier seasons**.
 
 Each season with at least **6 clear dates** gets a 5th-degree curve: intercept + day + day² + day³ + day⁴ + day⁵, with day in days after planting. The page shows the fit R² (unitless) and the clear-date count. A season with fewer than 6 clear dates is named and left out. A 5th-degree curve is not invented for it.
 

@@ -1,4 +1,4 @@
-import { chicagoToday, daysBetween, isIsoDate, seasonWindows } from "@/lib/dates";
+import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonWindows } from "@/lib/dates";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import { sampleSeasons } from "@/lib/sample";
 import { fetchSeasonObservations } from "@/lib/sentinel";
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   }
   try {
     const input = parseBody(body);
-    const windows = seasonWindows(input.plantingDate, input.seasonDays);
+    const windows = seasonWindows(input.plantingDate, input.seasonDays, input.includedYears);
     const fetched = await Promise.all(
       windows.map(async (window) => {
         const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent);
@@ -84,15 +84,19 @@ function parseBody(body: unknown) {
   if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > 100) {
     throw new UserError("Cloud cover must be between 0 and 100 percent.");
   }
-  const yields = parseYields(record.yields, plantingDate);
-  return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields };
+  const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "", year);
+  const priorYears = new Set(
+    seasonWindows(plantingDate, Math.round(seasonDays), includedYears)
+      .filter((window) => window.kind === "prior")
+      .map((window) => window.year),
+  );
+  const yields = parseYields(record.yields, priorYears);
+  return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears };
 }
 
-function parseYields(value: unknown, plantingDate: string): { year: number; lbsPerAcre: number }[] {
+function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsPerAcre: number }[] {
   if (value == null) return [];
   if (!Array.isArray(value)) throw new UserError("Past yields were not a list.");
-  const currentYear = Number(plantingDate.slice(0, 4));
-  const allowed = new Set([1, 2, 3, 4, 5].map((offset) => currentYear - offset));
   const yields: { year: number; lbsPerAcre: number }[] = [];
   for (const row of value) {
     if (!row || typeof row !== "object") continue;
