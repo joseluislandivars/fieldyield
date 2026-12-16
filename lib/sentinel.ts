@@ -6,16 +6,31 @@ import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
 import type { Observation } from "@/lib/yield";
 
 const SCALE = 0.0001;
-const OFFSET = -0.1;
 const MAX_DATES = 10;
 const SCENE_TIMEOUT_MS = 25_000;
+
+type SceneCollection = "sentinel-2-c1-l2a" | "sentinel-2-l2a";
 
 type Scene = {
   date: string;
   cloud: number;
   red: string;
   nir: string;
+  /** Added to DN × 0.0001. Collection 1 needs −0.1. The older COGs already removed it. */
+  offset: number;
 };
+
+/**
+ * Collection-1 digital numbers still include the −0.1 reflectance offset.
+ * Earth Search `sentinel-2-l2a` COGs store offset-removed reflectance × 10,000
+ * even when `raster:bands` still says −0.1. Applying −0.1 again turns bare-soil
+ * NDVI of about 0.21 into a value near 0.7–0.9.
+ */
+export function reflectanceOffset(collection: SceneCollection, stacOffset: number | null): number {
+  if (collection === "sentinel-2-c1-l2a") return -0.1;
+  if (stacOffset === 0) return 0;
+  return 0;
+}
 
 export type SeasonFetch = {
   observations: Observation[];
@@ -36,7 +51,7 @@ export async function fetchSeasonObservations(
     const chosen = thin(scenes, MAX_DATES);
     const reads = await pool(chosen, 4, async (scene) => {
       try {
-        const zonal = await withTimeout(zonalMeanNdvi(scene.red, scene.nir, ring), SCENE_TIMEOUT_MS);
+        const zonal = await withTimeout(zonalMeanNdvi(scene.red, scene.nir, ring, scene.offset), SCENE_TIMEOUT_MS);
         if (!zonal) return null;
         const day = daysBetween(window.start, scene.date);
         if (day < 0 || day > daysBetween(window.start, window.end)) return null;
@@ -72,14 +87,38 @@ export async function fetchSeasonObservations(
 }
 
 async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number): Promise<Scene[]> {
+  const [collection1, legacy] = await Promise.all([
+    searchCollection("sentinel-2-c1-l2a", window, ring, cloudPercent).catch(() => null),
+    searchCollection("sentinel-2-l2a", window, ring, cloudPercent).catch(() => null),
+  ]);
+  if (!collection1 && !legacy) throw new Error("stac");
+  const byDate = new Map<string, Scene>();
+  for (const scene of legacy ?? []) byDate.set(scene.date, scene);
+  for (const scene of collection1 ?? []) byDate.set(scene.date, scene);
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function searchCollection(
+  collection: SceneCollection,
+  window: SeasonWindow,
+  ring: LngLat[],
+  cloudPercent: number,
+): Promise<Scene[]> {
   const body = {
-    collections: ["sentinel-2-c1-l2a"],
+    collections: [collection],
     intersects: { type: "Polygon", coordinates: [ring] },
     datetime: `${window.start}T00:00:00Z/${addDays(window.end, 0)}T23:59:59Z`,
     query: { "eo:cloud_cover": { lte: cloudPercent } },
     limit: 100,
     fields: {
-      include: ["id", "properties.datetime", "properties.eo:cloud_cover", "assets.red.href", "assets.nir.href"],
+      include: [
+        "id",
+        "properties.datetime",
+        "properties.eo:cloud_cover",
+        "assets.red.href",
+        "assets.nir.href",
+        "assets.red.raster:bands",
+      ],
     },
   };
   const response = await fetch(EARTH_SEARCH_SEARCH, {
@@ -92,7 +131,10 @@ async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: 
   const payload = (await response.json()) as {
     features?: {
       properties?: { datetime?: string; "eo:cloud_cover"?: number };
-      assets?: { red?: { href?: string }; nir?: { href?: string } };
+      assets?: {
+        red?: { href?: string; "raster:bands"?: { offset?: number }[] };
+        nir?: { href?: string };
+      };
     }[];
   };
   const byDate = new Map<string, Scene>();
@@ -101,15 +143,29 @@ async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: 
     const cloud = feature.properties?.["eo:cloud_cover"];
     const red = feature.assets?.red?.href;
     const nir = feature.assets?.nir?.href;
+    const stacOffset = feature.assets?.red?.["raster:bands"]?.[0]?.offset;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cloudPercent) continue;
     if (!red || !nir || !isCogHref(red) || !isCogHref(nir)) continue;
     const existing = byDate.get(date);
-    if (!existing || cloud < existing.cloud) byDate.set(date, { date, cloud, red, nir });
+    if (!existing || cloud < existing.cloud) {
+      byDate.set(date, {
+        date,
+        cloud,
+        red,
+        nir,
+        offset: reflectanceOffset(collection, typeof stacOffset === "number" ? stacOffset : null),
+      });
+    }
   }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return [...byDate.values()];
 }
 
-async function zonalMeanNdvi(redHref: string, nirHref: string, ring: LngLat[]): Promise<{ mean: number; pixels: number } | null> {
+async function zonalMeanNdvi(
+  redHref: string,
+  nirHref: string,
+  ring: LngLat[],
+  offset: number,
+): Promise<{ mean: number; pixels: number } | null> {
   if (!isCogHref(redHref) || !isCogHref(nirHref)) return null;
   const [redImage, nirImage] = await Promise.all([openImage(redHref), openImage(nirHref)]);
   const width = redImage.getWidth();
@@ -143,8 +199,8 @@ async function zonalMeanNdvi(redHref: string, nirHref: string, ring: LngLat[]): 
       const redDn = Number(redRaster[index]);
       const nirDn = Number(nirRaster[index]);
       if (!Number.isFinite(redDn) || !Number.isFinite(nirDn) || redDn === 0 || nirDn === 0) continue;
-      const red = redDn * SCALE + OFFSET;
-      const nir = nirDn * SCALE + OFFSET;
+      const red = redDn * SCALE + offset;
+      const nir = nirDn * SCALE + offset;
       const denom = nir + red;
       if (!Number.isFinite(denom) || denom === 0) continue;
       const ndvi = (nir - red) / denom;

@@ -1,12 +1,14 @@
 /**
  * Cotton lint yield math demonstrated by Dr. Juan A. Landivar.
  *
- * R Avg is the average of one season's modeled NDVI on the 5-day grid.
- * It is not the average of (this season / the multi-year mean).
+ * R Avg is the average of one season's modeled NDVI on the 5-day grid,
+ * leaving out a step below 0. It is not the average of (this season / the multi-year mean).
  *
  * The percent above or below the field average is a separate comparison:
  * mean of (current modeled NDVI / earlier-season mean NDVI) through the
- * latest usable day, then (that mean - 1) * 100. It does not need harvested yields.
+ * latest usable day, then (that mean - 1) * 100. A step is skipped unless both
+ * values are above 0. Negative curve values are left out of the earlier mean.
+ * It does not need harvested yields.
  */
 
 export const MIN_CLEAR_DATES = 6;
@@ -342,7 +344,9 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
     const ndvi = evaluatePolynomial(fit.coefficients, day);
     return { day, ndvi: Number.isFinite(ndvi) ? ndvi : null };
   });
-  const rAvg = average(modeled.map((point) => point.ndvi).filter((value): value is number => value != null));
+  const rAvg = average(
+    modeled.map((point) => point.ndvi).filter((value): value is number => value != null && value >= 0),
+  );
   return {
     year: season.year,
     kind: season.kind,
@@ -360,10 +364,12 @@ function ratioAt(day: number, current: SeasonCurve | null, priors: SeasonCurve[]
   const currentNdvi = current?.ok ? (current.grid.find((point) => point.day === day)?.ndvi ?? null) : null;
   const earlierValues = priors
     .map((curve) => curve.grid.find((point) => point.day === day)?.ndvi ?? null)
-    .filter((value): value is number => value != null && Number.isFinite(value));
+    .filter((value): value is number => value != null && Number.isFinite(value) && value > 0);
   const earlierMeanNdvi = average(earlierValues);
   const ratio =
-    currentNdvi == null || earlierMeanNdvi == null || earlierMeanNdvi === 0 ? null : currentNdvi / earlierMeanNdvi;
+    currentNdvi == null || currentNdvi <= 0 || earlierMeanNdvi == null || earlierMeanNdvi <= 0
+      ? null
+      : currentNdvi / earlierMeanNdvi;
   return {
     day,
     currentNdvi,

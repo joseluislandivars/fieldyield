@@ -39,7 +39,7 @@ If the satellite service fails, the page says the numbers are **sample data**.
 
 For the drawn field, FieldYield reads public Sentinel-2 Collection 1 Level-2A from Element 84 Earth Search (the same public mirror Nadir uses). No API key is required.
 
-NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`, using the Collection 1 reflectance scale (digital number × 0.0001 − 0.1). The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
+NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. When Collection 1 has no clear dates, FieldYield uses the older Earth Search Sentinel-2 COGs and does not apply that −0.1 again, because those files already store offset-removed reflectance. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
 
 That is done for this season, from the planting date, and for the earlier years you list. Left blank, those years are the current season and the **five earlier seasons**.
 
@@ -47,7 +47,7 @@ Each season with at least **6 clear dates** gets a 5th-degree curve: intercept +
 
 The curve is then read every **5 days** from day 0 through the season length (150 days unless you change it).
 
-**Season average NDVI (R Avg)** is the average of that season's modeled NDVI on those 5-day steps. It is not a ratio, and it is not something you type. In Dr. Landivar's 2019 example, modeled NDVI from day 0 through day 140 every 5 days averages to the printed **0.4813** (the two-decimal values average to 0.48138, which matches 0.4813 within 0.0001). That 0.4813 sits beside a harvested yield of 1,380 lbs/acre in the comparison example.
+**Season average NDVI (R Avg)** is the average of that season's modeled NDVI on those 5-day steps, leaving out a step whose modeled NDVI is negative. It is not a ratio, and it is not something you type. In Dr. Landivar's 2019 example, modeled NDVI from day 0 through day 140 every 5 days averages to the printed **0.4813** (the two-decimal values average to 0.48138, which matches 0.4813 within 0.0001). That 0.4813 sits beside a harvested yield of 1,380 lbs/acre in the comparison example.
 
 **Predicted lint yield (lbs/acre)** uses
 
@@ -57,7 +57,7 @@ lbs/acre = −7644.7 × (season average NDVI)² + 10613 × (season average NDVI)
 
 unless you enter at least three earlier harvested yields that can be paired with a season average NDVI. Then the same quadratic shape is refit to those pairs. The attached comparison workbook does not store a more precise equation than these rounded video coefficients. At a season average NDVI of 0.5233 the equation gives about **1,471 lbs/acre**, not the highlighted 1,489.
 
-**Percent versus the field average** is separate. On each 5-day step it divides this season's modeled NDVI by the average modeled NDVI of the earlier seasons, skips a step whose earlier-season average is 0 or missing, averages the ratios through the latest usable day, and reports `(that average − 1) × 100` as a percent above or below. Mid-season, the latest usable day is the last 5-day step that is not after today and not after the last clear satellite date. Harvested yields are not required.
+**Percent versus the field average** is separate. On each 5-day step it divides this season's modeled NDVI by the average modeled NDVI of the earlier seasons, skips a step whose current value or earlier-season average is missing or not above 0, averages the ratios through the latest usable day, and reports `(that average − 1) × 100` as a percent above or below. A negative value from the curve, including one extrapolated before the first clear date, does not enter that average or the season average NDVI. Mid-season, the latest usable day is the last 5-day step that is not after today and not after the last clear satellite date. Harvested yields are not required.
 
 When you enter past harvested yields, the predicted yield is also compared with their average, in lbs/acre. If you leave them blank, that comparison is not shown. The comparison that remains is the percent above or below this field's earlier-season NDVI average. Dr. Landivar's Honduras example yields are 1,380, 1,559, 1,628, 640, 912, and 1,224 lbs/acre (mean about 1,223.8 lbs/acre), beside R Avg 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Those are his example, not this field, and they are not the unlabeled column whose values are 80, 85, 100, 45, and 65 (average 75).
 

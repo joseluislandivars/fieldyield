@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonWindows } from "@/lib/dates";
+import { reflectanceOffset } from "@/lib/sentinel";
 import {
   formatAcres,
   formatClearDates,
@@ -153,6 +154,52 @@ describe("field average percent", () => {
     const result = runFlat({ current: 0.4, prior: 0, today: 150, lastDay: 140, yields: [] });
     expect(result.percent).toBeNull();
     expect(result.series.every((point) => point.ratio == null)).toBe(true);
+  });
+
+  it("drops extrapolated negative baseline NDVI from the percent and the season average", () => {
+    const coefficients = [-0.35, 0.028, -0.00012, 0, 0, 0];
+    const days = [20, 40, 60, 80, 100, 120, 140];
+    const observations = days.map((day) => ({ day, ndvi: evaluatePolynomial(coefficients, day) }));
+    expect(observations.every((point) => point.ndvi > 0)).toBe(true);
+    expect(evaluatePolynomial(coefficients, 0)).toBeLessThan(0);
+    const result = estimateFromObservations({
+      seasonDays: 150,
+      todayDaysAfterPlanting: 150,
+      harvestedYieldsLbsPerAcre: [],
+      seasons: [
+        { year: 2026, kind: "current", observations: observations.map((point) => ({ day: point.day, ndvi: point.ndvi * 1.25 })) },
+        { year: 2024, kind: "prior", observations },
+        { year: 2022, kind: "prior", observations },
+        { year: 2020, kind: "prior", observations },
+      ],
+    });
+    const day0 = result.series.find((point) => point.day === 0);
+    expect(day0?.earlierMeanNdvi).toBeNull();
+    expect(day0?.ratio).toBeNull();
+    expect(day0?.includedInPercent).toBe(false);
+    expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.earlierMeanNdvi ?? 0) > 0)).toBe(true);
+    expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.currentNdvi ?? 0) > 0)).toBe(true);
+    const prior = result.curves.find((curve) => curve.year === 2024);
+    const modeled = prior?.grid.map((point) => point.ndvi).filter((value): value is number => value != null) ?? [];
+    const nonnegative = modeled.filter((value) => value >= 0);
+    expect(modeled.some((value) => value < 0)).toBe(true);
+    expect(prior?.rAvg).toBeCloseTo(average(nonnegative) ?? 0, 6);
+    expect(prior?.rAvg ?? 0).toBeGreaterThan(average(modeled) ?? 0);
+    expect(result.equation.source).toBe("video");
+  });
+});
+
+describe("sentinel reflectance offset", () => {
+  it("does not apply the Collection 1 offset to the older COGs", () => {
+    expect(reflectanceOffset("sentinel-2-c1-l2a", -0.1)).toBe(-0.1);
+    expect(reflectanceOffset("sentinel-2-l2a", -0.1)).toBe(0);
+    expect(reflectanceOffset("sentinel-2-l2a", 0)).toBe(0);
+    const red = 1132 * 0.0001;
+    const nir = 1732 * 0.0001;
+    const withOffset = ((nir - 0.1) - (red - 0.1)) / ((nir - 0.1) + (red - 0.1));
+    const withoutOffset = (nir - red) / (nir + red);
+    expect(withoutOffset).toBeCloseTo(0.209, 2);
+    expect(withOffset).toBeGreaterThan(0.6);
   });
 });
 
