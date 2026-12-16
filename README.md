@@ -58,7 +58,7 @@ unless you enter at least three earlier harvested yields that can be paired with
 
 **Percent versus the field average** is separate. On each 5-day step it divides this season's modeled NDVI by the average modeled NDVI of the earlier seasons, skips a step whose earlier-season average is 0 or missing, averages the ratios through the latest usable day, and reports `(that average − 1) × 100` as a percent above or below. Mid-season, the latest usable day is the last 5-day step that is not after today and not after the last clear satellite date. Harvested yields are not required.
 
-The predicted yield is also compared with an average harvested yield, in lbs/acre. If you entered yields, that average is the mean of those yields. If you did not, it is the mean of Dr. Landivar's comparison yields (1,380, 1,509, 1,628, 640, 912, and 1,224 lbs/acre, mean 1,215.5 lbs/acre). It is not the unlabeled column whose values are 80, 85, 100, 45, and 65 (average 75).
+When you enter past harvested yields, the predicted yield is also compared with their average, in lbs/acre. If you leave them blank, that comparison is not shown. The comparison that remains is the percent above or below this field's earlier-season NDVI average. Dr. Landivar's Honduras example yields are 1,380, 1,559, 1,628, 640, 912, and 1,224 lbs/acre (mean about 1,223.8 lbs/acre), beside R Avg 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Those are his example, not this field, and they are not the unlabeled column whose values are 80, 85, 100, 45, and 65 (average 75).
 
 ## Credit
 

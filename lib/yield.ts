@@ -31,10 +31,13 @@ export const LANDIVAR_2019_MODELED_NDVI = [
 ] as const;
 
 /**
- * Harvested lint yields paired with the R Avg series in the comparison example.
- * Not column T (80, 85, 100, 45, 65 lbs is unlabeled and averages 75).
+ * Harvested lint yields from the Honduras sheet, in lbs/acre, beside R Avg
+ * 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Their mean is 1,223.833… lbs/acre.
+ * These are Dr. Landivar's example, not a field the user drew.
+ * Not column T (80, 85, 100, 45, 65, which averages 75).
+ * Not shown as this field's average when harvested yields are left blank.
  */
-export const LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE = [1380, 1509, 1628, 640, 912, 1224] as const;
+export const LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE = [1380, 1559, 1628, 640, 912, 1224] as const;
 
 export type Observation = { day: number; ndvi: number };
 
@@ -94,13 +97,13 @@ export type Estimate = {
   series: RatioPoint[];
   earlierSeasonsFit: number;
   earlierSeasonsFailed: number[];
+  /** Present only when the user entered harvested yields. Never the example series. */
   yieldComparison: {
     averageLbsPerAcre: number;
-    source: "entered" | "landivar-example";
     enteredCount: number;
     differenceLbsPerAcre: number | null;
     relation: "above" | "below" | "about the same" | null;
-  };
+  } | null;
   extrapolated: boolean;
   lastObservationDay: number | null;
 };
@@ -261,10 +264,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
   const predictedLbsPerAcre =
     currentRAvg == null || !Number.isFinite(currentRAvg) ? null : lintYieldLbsPerAcre(currentRAvg, equation);
 
-  const comparisonAverage =
-    entered.length > 0
-      ? average(entered.map((row) => row.lbsPerAcre))
-      : average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE);
+  const comparisonAverage = entered.length > 0 ? average(entered.map((row) => row.lbsPerAcre)) : null;
   const difference =
     predictedLbsPerAcre == null || comparisonAverage == null ? null : predictedLbsPerAcre - comparisonAverage;
   const relation =
@@ -286,13 +286,15 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     series,
     earlierSeasonsFit: fittedPriors.length,
     earlierSeasonsFailed: failedYears,
-    yieldComparison: {
-      averageLbsPerAcre: comparisonAverage ?? 0,
-      source: entered.length > 0 ? "entered" : "landivar-example",
-      enteredCount: entered.length,
-      differenceLbsPerAcre: difference,
-      relation,
-    },
+    yieldComparison:
+      comparisonAverage == null
+        ? null
+        : {
+            averageLbsPerAcre: comparisonAverage,
+            enteredCount: entered.length,
+            differenceLbsPerAcre: difference,
+            relation,
+          },
     extrapolated,
     lastObservationDay,
   };

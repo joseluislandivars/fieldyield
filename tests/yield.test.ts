@@ -46,7 +46,9 @@ describe("yield equation", () => {
     expect(at2024).toBeCloseTo(1470.936158817, 6);
     expect(Math.round(at2024)).toBe(1471);
     expect(Math.round(at2024)).not.toBe(1489);
-    expect(average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE)).toBe(1215.5);
+    expect([...LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE]).toEqual([1380, 1559, 1628, 640, 912, 1224]);
+    expect(average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE)).toBeCloseTo(1223.8333333333, 4);
+    expect(Math.round((average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE) ?? 0) * 10) / 10).toBe(1223.8);
   });
 });
 
@@ -100,8 +102,9 @@ describe("field average percent", () => {
     expect(withYields.currentRAvg).toBeCloseTo(0.55, 2);
     expect(withYields.percent).not.toBeCloseTo((withYields.currentRAvg ?? 0) * 100, 0);
     expect(withNumbers.percent).toBeCloseTo(withYields.percent as number, 8);
-    expect(withYields.yieldComparison.source).toBe("landivar-example");
-    expect(withNumbers.yieldComparison.source).toBe("entered");
+    expect(withYields.yieldComparison).toBeNull();
+    expect(withNumbers.yieldComparison?.enteredCount).toBe(3);
+    expect(withNumbers.yieldComparison?.averageLbsPerAcre).toBe(1100);
     expect(withNumbers.equation.source).toBe("video");
     const through = withYields.series.filter((point) => point.includedInPercent);
     expect(through.every((point) => point.day <= 30)).toBe(true);

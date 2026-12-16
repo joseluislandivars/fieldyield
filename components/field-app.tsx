@@ -378,7 +378,7 @@ function Results({ payload }: { payload: YieldPayload }) {
           The yield equation uses this number. It is not the percent above or below the field average.
         </p>
       </div>
-      <YieldComparison estimate={estimate} />
+      {estimate.yieldComparison ? <YieldComparison estimate={estimate} comparison={estimate.yieldComparison} /> : null}
       <p className="help">{equationText(estimate)}</p>
       {estimate.refitNote ? <p className="help">{estimate.refitNote}</p> : null}
       {estimate.extrapolated && estimate.lastObservationDay != null ? (
@@ -438,22 +438,22 @@ function SeasonLine({ curve }: { curve: SeasonCurve }) {
   );
 }
 
-function YieldComparison({ estimate }: { estimate: Estimate }) {
-  const comparison = estimate.yieldComparison;
-  const label = comparison.source === "entered"
-    ? `Average of the ${comparison.enteredCount} harvested yields you entered`
-    : "Average yield in Dr. Landivar's comparison example, because no harvested yields were entered";
+function YieldComparison({
+  estimate,
+  comparison,
+}: {
+  estimate: Estimate;
+  comparison: NonNullable<Estimate["yieldComparison"]>;
+}) {
+  const countLabel = comparison.enteredCount === 1 ? "harvested yield you entered" : "harvested yields you entered";
   return (
     <div className="stat">
-      <div className="stat-label">{label}</div>
+      <div className="stat-label">Average of the {comparison.enteredCount} {countLabel}</div>
       <div className="stat-value">{formatLbsPerAcre(comparison.averageLbsPerAcre)}</div>
       <p className="help">
         {estimate.predictedLbsPerAcre == null || comparison.relation == null || comparison.differenceLbsPerAcre == null
           ? "The predicted yield is not available to compare."
-          : `The predicted yield is ${comparison.relation} this average by ${formatLbsPerAcre(Math.abs(comparison.differenceLbsPerAcre))}.`}
-        {comparison.source === "landivar-example"
-          ? " Those example yields are 1,380, 1,509, 1,628, 640, 912, and 1,224 lbs/acre. They are not this field, and they are not the unlabeled column that averages 75."
-          : " This average uses only the lbs/acre values you entered."}
+          : `The predicted yield is ${comparison.relation} this average by ${formatLbsPerAcre(Math.abs(comparison.differenceLbsPerAcre))}. This average uses only the lbs/acre values you entered.`}
       </p>
     </div>
   );
