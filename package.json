@@ -1,0 +1,30 @@
+{
+  "name": "fieldyield",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3457",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3457",
+    "test": "vitest run",
+    "postinstall": "node scripts/copy-map-worker.mjs"
+  },
+  "dependencies": {
+    "geotiff": "^3.0.5",
+    "maplibre-gl": "^6.20.0",
+    "next": "16.4.6",
+    "proj4": "^2.23.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "^20",
+    "@types/proj4": "^2.5.6",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "4.0.15"
+  }
+}

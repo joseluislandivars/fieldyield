@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+coverage
+.DS_Store
+*.pem
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+public/maplibre-gl-worker.mjs
+__pycache__/
+*.pyc

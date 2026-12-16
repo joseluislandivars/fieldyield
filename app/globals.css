@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --blue: #0071e3;
+  --line: rgba(0, 0, 0, 0.08);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #d5d8dc;
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.map-shell {
+  position: absolute;
+  inset: 0;
+  background: #e6e4df;
+}
+
+.map-shell .map-root,
+.map-shell .maplibregl-map {
+  width: 100%;
+  height: 100%;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 0.5px var(--line), 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.topbar {
+  position: absolute;
+  z-index: 20;
+  top: max(12px, var(--safe-top));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.topbar > * {
+  pointer-events: auto;
+}
+
+.search {
+  width: min(420px, 100%);
+  border-radius: 16px;
+  padding: 10px;
+}
+
+.search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  outline: none;
+}
+
+.places {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.places button,
+.linkish {
+  text-align: left;
+  border: 0;
+  background: #f5f5f7;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.brand {
+  border-radius: 16px;
+  padding: 10px 14px;
+  min-width: 180px;
+}
+
+.brand strong {
+  display: block;
+  font-size: 16px;
+}
+
+.brand span,
+.note,
+.stat-label,
+.help {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.panel {
+  position: absolute;
+  z-index: 20;
+  top: 92px;
+  right: 12px;
+  bottom: max(12px, var(--safe-bottom));
+  width: min(420px, calc(100% - 24px));
+  border-radius: 18px;
+  overflow: auto;
+  padding: 16px;
+}
+
+.tools {
+  position: absolute;
+  z-index: 20;
+  left: 12px;
+  top: 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(280px, calc(100% - 460px));
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip,
+.primary,
+.quiet {
+  border-radius: 999px;
+  border: 0;
+  padding: 8px 12px;
+}
+
+.chip {
+  background: #f5f5f7;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+
+.primary {
+  background: var(--blue);
+  color: white;
+}
+
+.quiet {
+  background: #f5f5f7;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.field input {
+  border: 1px solid #d2d2d7;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: white;
+}
+
+.stat {
+  background: #f5f5f7;
+  border-radius: 14px;
+  padding: 12px;
+  margin: 8px 0;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.stat-unit {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.banner {
+  background: #fff4d6;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+th,
+td {
+  text-align: right;
+  padding: 4px 6px;
+  border-bottom: 1px solid #ececef;
+  white-space: nowrap;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+.chart {
+  width: 100%;
+  height: 180px;
+  background: white;
+  border-radius: 12px;
+}
+
+.layers {
+  border-radius: 16px;
+  padding: 10px;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+h1,
+h2 {
+  font-size: 15px;
+  margin: 14px 0 6px;
+}
+
+@media (max-width: 800px) {
+  .tools {
+    width: min(280px, calc(100% - 24px));
+    top: auto;
+    bottom: max(12px, var(--safe-bottom));
+  }
+
+  .panel {
+    top: auto;
+    height: 48vh;
+    bottom: max(12px, var(--safe-bottom));
+  }
+}

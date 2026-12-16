@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import { sameMonthDay, seasonWindows } from "@/lib/dates";
+import {
+  formatAcres,
+  formatClearDates,
+  formatCloudPercent,
+  formatDays,
+  formatFitR2,
+  formatLbsPerAcre,
+  formatNdvi,
+  formatVersusFieldAverage,
+} from "@/lib/format";
+import {
+  LANDIVAR_2019_MODELED_NDVI,
+  LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE,
+  VIDEO_EQUATION,
+  average,
+  estimateFromObservations,
+  evaluatePolynomial,
+  fitPolynomial,
+  fiveDayGrid,
+  lintYieldLbsPerAcre,
+  type Observation,
+  type SeasonInput,
+} from "@/lib/yield";
+
+describe("2019 R Avg", () => {
+  it("reproduces 0.4813 from the modeled NDVI on day 0 through day 140", () => {
+    expect(LANDIVAR_2019_MODELED_NDVI).toHaveLength(29);
+    expect(fiveDayGrid(140)).toHaveLength(29);
+    const mean = average(LANDIVAR_2019_MODELED_NDVI);
+    expect(mean).not.toBeNull();
+    expect(mean).toBeCloseTo(13.96 / 29, 10);
+    expect(mean).toBeCloseTo(0.4813, 3);
+    expect(Math.abs((mean ?? 0) - 0.4813)).toBeLessThan(0.0001);
+  });
+});
+
+describe("yield equation", () => {
+  it("uses the video quadratic and does not turn R Avg 0.5233 into 1489", () => {
+    const atPrinted = lintYieldLbsPerAcre(0.4813, VIDEO_EQUATION);
+    const atExactMean = lintYieldLbsPerAcre(average(LANDIVAR_2019_MODELED_NDVI) ?? 0, VIDEO_EQUATION);
+    const at2024 = lintYieldLbsPerAcre(0.5233, VIDEO_EQUATION);
+    expect(atPrinted).toBeCloseTo(-7644.7 * 0.4813 ** 2 + 10613 * 0.4813 - 1989.4, 6);
+    expect(atExactMean).toBeCloseTo(1348.002559, 3);
+    expect(at2024).toBeCloseTo(1470.936158817, 6);
+    expect(Math.round(at2024)).toBe(1471);
+    expect(Math.round(at2024)).not.toBe(1489);
+    expect(average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE)).toBe(1215.5);
+  });
+});
+
+describe("polynomial", () => {
+  it("recovers a 5th-degree curve and reports R²", () => {
+    const coefficients = [0.2, 0.01, -0.0002, 1.5e-6, -4e-9, 3e-12];
+    const days = [0, 10, 25, 40, 60, 80, 100, 120, 140];
+    const points = days.map((day) => ({ x: day, y: evaluatePolynomial(coefficients, day) }));
+    const fit = fitPolynomial(points, 5);
+    expect(fit).not.toBeNull();
+    expect(fit?.r2).toBeCloseTo(1, 8);
+    coefficients.forEach((coefficient, index) => {
+      expect(fit?.coefficients[index]).toBeCloseTo(coefficient, index < 3 ? 6 : 4);
+    });
+  });
+
+  it("refuses a 5th-degree fit when fewer than 6 clear dates exist", () => {
+    const result = estimateFromObservations({
+      seasonDays: 150,
+      todayDaysAfterPlanting: 40,
+      harvestedYieldsLbsPerAcre: [],
+      seasons: [
+        { year: 2026, kind: "current", observations: [{ day: 0, ndvi: 0.2 }, { day: 10, ndvi: 0.3 }, { day: 20, ndvi: 0.4 }] },
+        ...priorFlats(0.4),
+      ],
+    });
+    const current = result.curves.find((curve) => curve.kind === "current");
+    expect(current?.ok).toBe(false);
+    expect(current?.reason).toMatch(/at least 6/);
+    expect(result.predictedLbsPerAcre).toBeNull();
+    expect(result.percent).toBeNull();
+  });
+});
+
+describe("field average percent", () => {
+  it("is the mean NDVI ratio through the latest usable day, not R Avg, and does not need yields", () => {
+    const withYields = runFlat({ current: 0.55, prior: 0.5, today: 35, lastDay: 30, yields: [] });
+    const withNumbers = runFlat({
+      current: 0.55,
+      prior: 0.5,
+      today: 35,
+      lastDay: 30,
+      yields: [
+        { year: 2025, lbsPerAcre: 1000 },
+        { year: 2024, lbsPerAcre: 1100 },
+        { year: 2023, lbsPerAcre: 1200 },
+      ],
+    });
+    expect(withYields.percent).toBeCloseTo(10, 4);
+    expect(withYields.percentThroughDay).toBe(30);
+    expect(withYields.currentRAvg).toBeCloseTo(0.55, 2);
+    expect(withYields.percent).not.toBeCloseTo((withYields.currentRAvg ?? 0) * 100, 0);
+    expect(withNumbers.percent).toBeCloseTo(withYields.percent as number, 8);
+    expect(withYields.yieldComparison.source).toBe("landivar-example");
+    expect(withNumbers.yieldComparison.source).toBe("entered");
+    expect(withNumbers.equation.source).toBe("video");
+    const through = withYields.series.filter((point) => point.includedInPercent);
+    expect(through.every((point) => point.day <= 30)).toBe(true);
+    expect(through.some((point) => point.day === 0)).toBe(true);
+    expect(withYields.series.some((point) => point.day > 30 && point.includedInPercent)).toBe(false);
+  });
+
+  it("refits the quadratic only when at least three earlier seasons have both R Avg and a yield", () => {
+    const result = estimateFromObservations({
+      seasonDays: 150,
+      todayDaysAfterPlanting: 150,
+      harvestedYieldsLbsPerAcre: [
+        { year: 2025, lbsPerAcre: 900 },
+        { year: 2024, lbsPerAcre: 1400 },
+        { year: 2023, lbsPerAcre: 1600 },
+      ],
+      seasons: [
+        { year: 2026, kind: "current", observations: flat(0.6, 140) },
+        { year: 2025, kind: "prior", observations: flat(0.4, 140) },
+        { year: 2024, kind: "prior", observations: flat(0.55, 140) },
+        { year: 2023, kind: "prior", observations: flat(0.7, 140) },
+        { year: 2022, kind: "prior", observations: flat(0.45, 140) },
+        { year: 2021, kind: "prior", observations: flat(0.5, 140) },
+      ],
+    });
+    expect(result.equation.source).toBe("refit");
+    expect(result.predictedLbsPerAcre).not.toBeCloseTo(lintYieldLbsPerAcre(result.currentRAvg ?? 0), 0);
+    const blank = estimateFromObservations({
+      seasonDays: 150,
+      todayDaysAfterPlanting: 150,
+      harvestedYieldsLbsPerAcre: [],
+      seasons: [
+        { year: 2026, kind: "current", observations: flat(0.6, 140) },
+        { year: 2025, kind: "prior", observations: flat(0.4, 140) },
+        { year: 2024, kind: "prior", observations: flat(0.55, 140) },
+        { year: 2023, kind: "prior", observations: flat(0.7, 140) },
+        { year: 2022, kind: "prior", observations: flat(0.45, 140) },
+        { year: 2021, kind: "prior", observations: flat(0.5, 140) },
+      ],
+    });
+    expect(blank.equation.source).toBe("video");
+    expect(blank.percent).toBeCloseTo(result.percent as number, 6);
+  });
+
+  it("skips a day when the earlier-season mean NDVI is 0", () => {
+    const result = runFlat({ current: 0.4, prior: 0, today: 150, lastDay: 140, yields: [] });
+    expect(result.percent).toBeNull();
+    expect(result.series.every((point) => point.ratio == null)).toBe(true);
+  });
+});
+
+describe("units", () => {
+  it("keeps a unit on every displayed value", () => {
+    expect(formatLbsPerAcre(1489)).toBe("1,489 lbs/acre");
+    expect(formatDays(1)).toBe("1 day");
+    expect(formatDays(35)).toBe("35 days");
+    expect(formatCloudPercent(25)).toBe("25 percent");
+    expect(formatNdvi(0.4813)).toContain("unitless");
+    expect(formatFitR2(0.966)).toContain("unitless");
+    expect(formatClearDates(13)).toBe("13 clear dates");
+    expect(formatAcres(120.4)).toContain("acres");
+    expect(formatVersusFieldAverage(12)).toBe("12% above the field average");
+    expect(formatVersusFieldAverage(-8)).toBe("8% below the field average");
+    expect(formatVersusFieldAverage(0)).toBe("0% from the field average");
+  });
+});
+
+describe("planting date assumption", () => {
+  it("reuses the planting month and day, and moves February 29 to February 28", () => {
+    expect(sameMonthDay("2024-02-29", 2025)).toBe("2025-02-28");
+    const windows = seasonWindows("2026-05-01", 150);
+    expect(windows.map((window) => window.year)).toEqual([2026, 2025, 2024, 2023, 2022, 2021]);
+    expect(windows[1]?.start).toBe("2025-05-01");
+    expect(windows[1]?.end).toBe("2025-09-28");
+  });
+});
+
+function flat(value: number, lastDay: number): Observation[] {
+  const days = [0, 5, 10, 15, 20, 25, 30, 45, 60, 80, 100, 120, 140].filter((day) => day <= lastDay);
+  return days.map((day) => ({ day, ndvi: value }));
+}
+
+function priorFlats(value: number): SeasonInput[] {
+  return [2025, 2024, 2023, 2022, 2021].map((year) => ({
+    year,
+    kind: "prior" as const,
+    observations: flat(value, 140),
+  }));
+}
+
+function runFlat(options: { current: number; prior: number; today: number; lastDay: number; yields: { year: number; lbsPerAcre: number }[] }) {
+  return estimateFromObservations({
+    seasonDays: 150,
+    todayDaysAfterPlanting: options.today,
+    harvestedYieldsLbsPerAcre: options.yields,
+    seasons: [
+      { year: 2026, kind: "current", observations: flat(options.current, options.lastDay) },
+      ...priorFlats(options.prior),
+    ],
+  });
+}

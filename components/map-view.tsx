@@ -1,0 +1,198 @@
+"use client";
+
+import * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource, LayerSpecification, Map, MapMouseEvent } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useEffect, useRef } from "react";
+import { BASEMAPS, type BasemapId } from "@/lib/basemaps";
+
+maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+
+type LngLat = [number, number];
+
+type Props = {
+  basemap: BasemapId;
+  drawing: boolean;
+  ring: LngLat[] | null;
+  tileTemplate: string | null;
+  flyToken: number;
+  flyTo: { lng: number; lat: number } | null;
+  onComplete: (ring: LngLat[]) => void;
+};
+
+export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo, onComplete }: Props) {
+  const holder = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<Map | null>(null);
+  const draftRef = useRef<LngLat[]>([]);
+  const drawingRef = useRef(drawing);
+  const ringRef = useRef(ring);
+  const tilesRef = useRef(tileTemplate);
+  const onCompleteRef = useRef(onComplete);
+
+  function redraw() {
+    paint(mapRef.current, draftRef.current, ringRef.current, tilesRef.current);
+  }
+
+  useEffect(() => {
+    drawingRef.current = drawing;
+    if (drawing) draftRef.current = [];
+    redraw();
+  }, [drawing]);
+
+  useEffect(() => {
+    ringRef.current = ring;
+    redraw();
+  }, [ring]);
+
+  useEffect(() => {
+    tilesRef.current = tileTemplate;
+    redraw();
+  }, [tileTemplate]);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    if (!holder.current || mapRef.current) return;
+    const map = new maplibregl.Map({
+      container: holder.current,
+      style: BASEMAPS.satellite,
+      center: [-97.75, 27.68],
+      zoom: 12,
+      attributionControl: { compact: true },
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: "imperial" }), "bottom-left");
+    map.on("load", () => paint(map, draftRef.current, ringRef.current, tilesRef.current));
+    map.on("click", (event: MapMouseEvent) => {
+      if (!drawingRef.current) return;
+      const point: LngLat = [event.lngLat.lng, event.lngLat.lat];
+      const draft = draftRef.current;
+      const first = draft[0];
+      if (first && draft.length >= 3 && near(first, point, map)) {
+        const closed = [...draft, first];
+        draftRef.current = [];
+        drawingRef.current = false;
+        ringRef.current = closed;
+        paint(map, [], closed, tilesRef.current);
+        onCompleteRef.current(closed);
+        return;
+      }
+      draftRef.current = [...draft, point];
+      paint(map, draftRef.current, ringRef.current, tilesRef.current);
+    });
+    map.on("dblclick", (event: MapMouseEvent) => {
+      if (!drawingRef.current) return;
+      event.preventDefault();
+      const draft = draftRef.current;
+      const first = draft[0];
+      if (draft.length >= 3 && first) {
+        const closed = [...draft, first];
+        draftRef.current = [];
+        drawingRef.current = false;
+        ringRef.current = closed;
+        paint(map, [], closed, tilesRef.current);
+        onCompleteRef.current(closed);
+      }
+    });
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.setStyle(BASEMAPS[basemap]);
+    map.once("style.load", () => paint(map, draftRef.current, ringRef.current, tilesRef.current));
+  }, [basemap]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !flyTo) return;
+    map.flyTo({ center: [flyTo.lng, flyTo.lat], zoom: Math.max(map.getZoom(), 13) });
+  }, [flyTo, flyToken]);
+
+  return (
+    <div className="map-shell">
+      <div ref={holder} className="map-root" />
+    </div>
+  );
+}
+
+function paint(map: Map | null, draft: LngLat[], ring: LngLat[] | null, tileTemplate: string | null) {
+  if (!map) return;
+  if (!map.isStyleLoaded()) {
+    map.once("idle", () => paint(map, draft, ring, tileTemplate));
+    return;
+  }
+  const line = draft.length > 1 ? draft : ring && ring.length > 1 ? ring : [];
+  const polygon = ring && ring.length >= 4 ? [ring] : [];
+  const corners = draft.length > 0 ? draft : ring ? ring.slice(0, -1) : [];
+  setGeo(map, "field-line", {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "LineString", coordinates: line },
+  });
+  setGeo(map, "field-fill", {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "Polygon", coordinates: polygon },
+  });
+  setGeo(map, "field-points", {
+    type: "FeatureCollection",
+    features: corners.map((position) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Point", coordinates: position },
+    })),
+  });
+  ensureLayer(map, "field-fill", {
+    id: "field-fill",
+    type: "fill",
+    source: "field-fill",
+    paint: { "fill-color": "#0071e3", "fill-opacity": 0.18 },
+  });
+  ensureLayer(map, "field-line", {
+    id: "field-line",
+    type: "line",
+    source: "field-line",
+    paint: { "line-color": "#0071e3", "line-width": 2.5 },
+  });
+  ensureLayer(map, "field-points", {
+    id: "field-points",
+    type: "circle",
+    source: "field-points",
+    paint: {
+      "circle-radius": 5,
+      "circle-color": "#ffffff",
+      "circle-stroke-color": "#0071e3",
+      "circle-stroke-width": 2,
+    },
+  });
+  if (map.getLayer("scene")) map.removeLayer("scene");
+  if (map.getSource("scene")) map.removeSource("scene");
+  if (tileTemplate) {
+    map.addSource("scene", { type: "raster", tiles: [tileTemplate], tileSize: 256 });
+    map.addLayer({ id: "scene", type: "raster", source: "scene", paint: { "raster-opacity": 0.92 } }, "field-fill");
+  }
+}
+
+function setGeo(map: Map, id: string, data: GeoJSON.Feature | GeoJSON.FeatureCollection) {
+  const source = map.getSource(id) as GeoJSONSource | undefined;
+  if (source) source.setData(data);
+  else map.addSource(id, { type: "geojson", data });
+}
+
+function ensureLayer(map: Map, id: string, layer: LayerSpecification) {
+  if (!map.getLayer(id)) map.addLayer(layer);
+}
+
+function near(a: LngLat, b: LngLat, map: Map): boolean {
+  const first = map.project(a);
+  const next = map.project(b);
+  return Math.hypot(first.x - next.x, first.y - next.y) < 14;
+}

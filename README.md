@@ -1,1 +1,69 @@
-# fieldyield
+# FieldYield
+
+FieldYield estimates cotton **lint yield in lbs/acre** (pounds of lint per acre) for a field you draw on a map. The yield is an **estimate only**. The method is from **Dr. Juan A. Landivar**.
+
+The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates, switch basemaps, and open the same imagery catalogs. Sentinel-2, Landsat, NAIP, Sentinel-1, OpenAerialMap, and Maxar Open Data can draw tiles. Copernicus Data Space, USGS EarthExplorer, PlanetScope, SkySat, Maxar, and Airbus are links to those sites, not scenes FieldYield searched.
+
+## Run it
+
+```bash
+npm install
+npm test
+npm run dev
+```
+
+Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield math. `npm run build` makes the production build.
+
+## How to use it
+
+1. Search a place, or type coordinates with **latitude first** (`27.68, -97.75` or `27.68 N, 97.75 W`).
+2. Draw the field. Click corners, then click the first corner again or double-click to close it. There is no acreage, soil, or variety input.
+3. Set the planting date. Day 0 is that date. Days after planting are counted from it.
+4. Leave the season at 150 days, or change the season length or set a harvest date. **150 days is only a rough Texas cotton season.**
+5. Set the cloud-cover limit. It starts at **25 percent**. Dates cloudier than that are dropped.
+6. Optionally enter harvested lint yield, in **lbs/acre**, for earlier seasons. Leave them blank if you do not know the harvest.
+
+Earlier seasons use the **same planting month and day** in each of the five prior years. February 29 uses February 28 in years that have no February 29.
+
+## What you see
+
+- **Predicted lint yield**, in lbs/acre.
+- **Percent above or below the field average**, including mid-season, through the latest day that has satellite data. This still appears when past yields are blank. It uses modeled NDVI only.
+- **Season average NDVI**, a unitless index. This is calculated. You do not type it.
+- The curve and the 5-day series for each season, with units on every value.
+
+If the satellite service fails, the page says the numbers are **sample data**.
+
+## The method
+
+For the drawn field, FieldYield reads public Sentinel-2 Collection 1 Level-2A from Element 84 Earth Search (the same public mirror Nadir uses). No API key is required.
+
+NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`, using the Collection 1 reflectance scale (digital number × 0.0001 − 0.1). The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
+
+That is done for the current season and the **five earlier seasons**.
+
+Each season with at least **6 clear dates** gets a 5th-degree curve: intercept + day + day² + day³ + day⁴ + day⁵, with day in days after planting. The page shows the fit R² (unitless) and the clear-date count. A season with fewer than 6 clear dates is named and left out. A 5th-degree curve is not invented for it.
+
+The curve is then read every **5 days** from day 0 through the season length (150 days unless you change it).
+
+**Season average NDVI (R Avg)** is the average of that season's modeled NDVI on those 5-day steps. It is not a ratio, and it is not something you type. In Dr. Landivar's 2019 example, modeled NDVI from day 0 through day 140 every 5 days averages to the printed **0.4813** (the two-decimal values average to 0.48138, which matches 0.4813 within 0.0001). That 0.4813 sits beside a harvested yield of 1,380 lbs/acre in the comparison example.
+
+**Predicted lint yield (lbs/acre)** uses
+
+```
+lbs/acre = −7644.7 × (season average NDVI)² + 10613 × (season average NDVI) − 1989.4
+```
+
+unless you enter at least three earlier harvested yields that can be paired with a season average NDVI. Then the same quadratic shape is refit to those pairs. The attached comparison workbook does not store a more precise equation than these rounded video coefficients. At a season average NDVI of 0.5233 the equation gives about **1,471 lbs/acre**, not the highlighted 1,489.
+
+**Percent versus the field average** is separate. On each 5-day step it divides this season's modeled NDVI by the average modeled NDVI of the earlier seasons, skips a step whose earlier-season average is 0 or missing, averages the ratios through the latest usable day, and reports `(that average − 1) × 100` as a percent above or below. Mid-season, the latest usable day is the last 5-day step that is not after today and not after the last clear satellite date. Harvested yields are not required.
+
+The predicted yield is also compared with an average harvested yield, in lbs/acre. If you entered yields, that average is the mean of those yields. If you did not, it is the mean of Dr. Landivar's comparison yields (1,380, 1,509, 1,628, 640, 912, and 1,224 lbs/acre, mean 1,215.5 lbs/acre). It is not the unlabeled column whose values are 80, 85, 100, 45, and 65 (average 75).
+
+## Credit
+
+Yield method by **Dr. Juan A. Landivar**. The yield is an estimate only.
+
+FieldYield is not affiliated with or endorsed by Texas A&M AgriLife Research. Map behavior follows Nadir, developed by Jose Luis Landivar Scott.
+
+Sentinel data are used under the Copernicus Sentinel Data Legal Notice. Basemap tiles are Esri, EOX Sentinel-2 cloudless, and OpenFreeMap.
