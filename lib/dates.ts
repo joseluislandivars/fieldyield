@@ -59,9 +59,10 @@ export type SeasonWindow = {
 export function seasonWindows(plantingDate: string, seasonDays: number, includedYears?: number[] | null): SeasonWindow[] {
   if (!isIsoDate(plantingDate)) return [];
   const plantingYear = Number(plantingDate.slice(0, 4));
-  const years = includedYears && includedYears.length > 0
-    ? [...new Set(includedYears)].sort((a, b) => b - a)
-    : [0, 1, 2, 3, 4, 5].map((offset) => plantingYear - offset);
+  const listed = includedYears == null
+    ? [0, 1, 2, 3, 4, 5].map((offset) => plantingYear - offset)
+    : [plantingYear, ...includedYears];
+  const years = [...new Set(listed)].sort((a, b) => b - a);
   return years.map((year) => {
     const start = sameMonthDay(plantingDate, year);
     return {
@@ -73,24 +74,55 @@ export function seasonWindows(plantingDate: string, seasonDays: number, included
   });
 }
 
-/** Blank means the default seasons. Otherwise only these years are downloaded and modeled. */
-export function parseIncludedYears(text: string, plantingYear: number): number[] | null {
+export type IncludedYearsRead =
+  | { kind: "blank" }
+  | { kind: "ready"; years: number[] }
+  | { kind: "partial"; years: number[] }
+  | { kind: "rejected"; years: number[]; message: string };
+
+/** Blank keeps the default seasons. A list is the baseline and does not have to include the planting year. */
+export function readIncludedYears(text: string): IncludedYearsRead {
   const trimmed = text.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return { kind: "blank" };
   const parts = trimmed.split(/[^0-9]+/).filter(Boolean);
-  if (parts.length === 0 || parts.some((part) => !/^\d{4}$/.test(part))) {
-    throw new UserError("Enter years like 2020, 2022, 2024, 2026.");
-  }
   const maxYear = new Date().getUTCFullYear() + 1;
   const years: number[] = [];
+  let partial = parts.length === 0;
+  let rejected: string | null = null;
   for (const part of parts) {
+    if (!/^\d{4}$/.test(part)) {
+      partial = true;
+      continue;
+    }
     const year = Number(part);
-    if (year < 2015 || year > maxYear) throw new UserError(`Use years from 2015 through ${maxYear}.`);
+    if (year < 2015 || year > maxYear) {
+      rejected = `Use years from 2015 through ${maxYear}.`;
+      continue;
+    }
     if (!years.includes(year)) years.push(year);
   }
-  if (years.length > 12) throw new UserError("List at most 12 years.");
-  if (!years.includes(plantingYear)) {
-    throw new UserError("Include the planting year, or leave the box blank to use this season and the previous five.");
+  if (years.length > 12) return { kind: "rejected", years: years.slice(0, 12), message: "List at most 12 years." };
+  if (rejected) return { kind: "rejected", years, message: rejected };
+  if (partial) return { kind: "partial", years };
+  return { kind: "ready", years };
+}
+
+/** Blank means the default seasons. Otherwise these years are the baseline. The planting year is optional. */
+export function parseIncludedYears(text: string): number[] | null {
+  const parsed = readIncludedYears(text);
+  if (parsed.kind === "blank") return null;
+  if (parsed.kind === "partial") throw new UserError("Enter years like 2020, 2022, 2024.");
+  if (parsed.kind === "rejected") throw new UserError(parsed.message);
+  return parsed.years;
+}
+
+/** Past-yield boxes. Blank uses the five seasons before planting. A typed list never falls back to those five. */
+export function pastYieldYears(plantingDate: string, includedText: string): number[] {
+  if (!isIsoDate(plantingDate)) return [];
+  const plantingYear = Number(plantingDate.slice(0, 4));
+  const parsed = readIncludedYears(includedText);
+  if (parsed.kind === "blank") {
+    return seasonWindows(plantingDate, 150, null).filter((window) => window.kind === "prior").map((window) => window.year);
   }
-  return years;
+  return [...parsed.years].filter((year) => year !== plantingYear).sort((a, b) => b - a);
 }

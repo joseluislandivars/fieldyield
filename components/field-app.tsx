@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { CATALOGS } from "@/lib/catalog";
-import { effectivePlantingDate, isIsoDate, parseIncludedYears, seasonWindows } from "@/lib/dates";
+import { effectivePlantingDate, isIsoDate, parseIncludedYears, pastYieldYears } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
@@ -85,7 +85,7 @@ export function FieldApp() {
   const [result, setResult] = useState<YieldPayload | null>(null);
 
   const seasonPlantingDate = effectivePlantingDate(plantingDate, lastValidPlantingDate);
-  const years = useMemo(() => priorYears(seasonPlantingDate, includedYears), [seasonPlantingDate, includedYears]);
+  const years = useMemo(() => pastYieldYears(seasonPlantingDate, includedYears), [seasonPlantingDate, includedYears]);
   const acres = ring ? ringAcres(ring) : null;
 
   async function searchPlaces(text: string) {
@@ -147,7 +147,7 @@ export function FieldApp() {
       return;
     }
     try {
-      parseIncludedYears(includedYears, Number(plantingDate.slice(0, 4)));
+      parseIncludedYears(includedYears);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Those years could not be used.");
       return;
@@ -376,7 +376,7 @@ export function FieldApp() {
           Years to include
           <input value={includedYears} placeholder="2020, 2022, 2024, 2026" onChange={(event) => setIncludedYears(event.target.value)} />
         </label>
-        <p className="help">Leave blank for this season and the previous five. A year you leave out is not downloaded and is not part of the field average. Yield is still an estimate only. Method by Dr. Juan A. Landivar.</p>
+        <p className="help">Leave blank for this season and the previous five. Years you list are the earlier seasons for the field average. This season still comes from the planting date if you leave that year out. Yield is still an estimate only. Method by Dr. Juan A. Landivar.</p>
         <label className="field">
           Season length (days)
           <input inputMode="numeric" value={seasonDays} onChange={(event) => setSeasonDays(event.target.value)} />
@@ -574,18 +574,6 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
       })}
     </svg>
   );
-}
-
-function priorYears(plantingDate: string, includedText: string): number[] {
-  if (!isIsoDate(plantingDate)) return [];
-  const plantingYear = Number(plantingDate.slice(0, 4));
-  let included: number[] | null = null;
-  try {
-    included = parseIncludedYears(includedText, plantingYear);
-  } catch {
-    included = null;
-  }
-  return seasonWindows(plantingDate, 150, included).filter((window) => window.kind === "prior").map((window) => window.year);
 }
 
 function defaultPlanting(): string {

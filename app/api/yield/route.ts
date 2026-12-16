@@ -84,7 +84,7 @@ function parseBody(body: unknown) {
   if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > 100) {
     throw new UserError("Cloud cover must be between 0 and 100 percent.");
   }
-  const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "", year);
+  const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "");
   const priorYears = new Set(
     seasonWindows(plantingDate, Math.round(seasonDays), includedYears)
       .filter((window) => window.kind === "prior")

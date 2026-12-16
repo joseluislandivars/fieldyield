@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, effectivePlantingDate, parseIncludedYears, sameMonthDay, seasonWindows } from "@/lib/dates";
+import { addDays, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonWindows } from "@/lib/dates";
 import {
   formatAcres,
   formatClearDates,
@@ -182,9 +182,9 @@ describe("planting date assumption", () => {
   });
 
   it("downloads and models only the listed years, and keeps the previous five when blank", () => {
-    expect(parseIncludedYears("", 2026)).toBeNull();
-    expect(parseIncludedYears("  ", 2026)).toBeNull();
-    const listed = parseIncludedYears("2020, 2022, 2024, 2026", 2026);
+    expect(parseIncludedYears("")).toBeNull();
+    expect(parseIncludedYears("  ")).toBeNull();
+    const listed = parseIncludedYears("2020, 2022, 2024, 2026");
     expect(listed).toEqual([2020, 2022, 2024, 2026]);
     const windows = seasonWindows("2026-05-01", 150, listed);
     expect(windows.map((window) => [window.year, window.kind])).toEqual([
@@ -196,7 +196,20 @@ describe("planting date assumption", () => {
     expect(windows.map((window) => window.year)).not.toContain(2025);
     expect(windows.map((window) => window.year)).not.toContain(2023);
     expect(windows.map((window) => window.year)).not.toContain(2021);
-    expect(() => parseIncludedYears("2020, 2022", 2026)).toThrow(/planting year/);
+    const baseline = parseIncludedYears("2020, 2022, 2024");
+    expect(baseline).toEqual([2020, 2022, 2024]);
+    const withoutPlantingYear = seasonWindows("2026-03-19", 150, baseline);
+    expect(withoutPlantingYear.map((window) => [window.year, window.kind])).toEqual([
+      [2026, "current"],
+      [2024, "prior"],
+      [2022, "prior"],
+      [2020, "prior"],
+    ]);
+    expect(pastYieldYears("2026-03-19", "")).toEqual([2025, 2024, 2023, 2022, 2021]);
+    expect(pastYieldYears("2026-03-19", "2020, 2022, 2024")).toEqual([2024, 2022, 2020]);
+    expect(pastYieldYears("2026-03-19", "2020, 2022, 2024, 2026")).toEqual([2024, 2022, 2020]);
+    expect(pastYieldYears("2026-03-19", "2020, 20")).toEqual([2020]);
+    expect(pastYieldYears("2026-03-19", "20")).toEqual([]);
   });
 
   it("keeps the last complete planting date while the field is empty or partial", () => {
