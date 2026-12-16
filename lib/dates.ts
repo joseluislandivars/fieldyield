@@ -24,20 +24,29 @@ export function daysBetween(start: string, end: string): number {
 }
 
 export function addDays(iso: string, days: number): string {
+  if (!isIsoDate(iso) || !Number.isFinite(days)) return iso;
   const [year, month, day] = iso.split("-").map(Number);
-  const date = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1));
+  const date = new Date(Date.UTC(year, month - 1, day));
   date.setUTCDate(date.getUTCDate() + days);
+  if (Number.isNaN(date.getTime())) return iso;
   return date.toISOString().slice(0, 10);
 }
 
 /** Same month and day in another year. February 29 becomes February 28 when that year has no 29th. */
 export function sameMonthDay(iso: string, year: number): string {
+  if (!isIsoDate(iso) || !Number.isInteger(year)) return iso;
   const [, monthText, dayText] = iso.split("-");
   const month = Number(monthText);
   const day = Number(dayText);
   const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const safeDay = Math.min(day, last);
   return `${year.toString().padStart(4, "0")}-${month.toString().padStart(2, "0")}-${safeDay.toString().padStart(2, "0")}`;
+}
+
+/** Season lists stay on the last complete date while the field is empty or still being typed. */
+export function effectivePlantingDate(typed: string, lastValid: string): string {
+  if (isIsoDate(typed)) return typed;
+  return isIsoDate(lastValid) ? lastValid : "";
 }
 
 export type SeasonWindow = {
@@ -48,6 +57,7 @@ export type SeasonWindow = {
 };
 
 export function seasonWindows(plantingDate: string, seasonDays: number, includedYears?: number[] | null): SeasonWindow[] {
+  if (!isIsoDate(plantingDate)) return [];
   const plantingYear = Number(plantingDate.slice(0, 4));
   const years = includedYears && includedYears.length > 0
     ? [...new Set(includedYears)].sort((a, b) => b - a)

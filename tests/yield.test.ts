@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIncludedYears, sameMonthDay, seasonWindows } from "@/lib/dates";
+import { addDays, effectivePlantingDate, parseIncludedYears, sameMonthDay, seasonWindows } from "@/lib/dates";
 import {
   formatAcres,
   formatClearDates,
@@ -197,6 +197,19 @@ describe("planting date assumption", () => {
     expect(windows.map((window) => window.year)).not.toContain(2023);
     expect(windows.map((window) => window.year)).not.toContain(2021);
     expect(() => parseIncludedYears("2020, 2022", 2026)).toThrow(/planting year/);
+  });
+
+  it("keeps the last complete planting date while the field is empty or partial", () => {
+    for (const partial of ["", "2026", "2026-03"]) {
+      expect(effectivePlantingDate(partial, "2026-03-19")).toBe("2026-03-19");
+      expect(() => seasonWindows(partial, 150)).not.toThrow();
+      expect(seasonWindows(partial, 150)).toEqual([]);
+      expect(() => sameMonthDay(partial, 2025)).not.toThrow();
+      expect(() => addDays(partial, 150)).not.toThrow();
+    }
+    expect(effectivePlantingDate("2026-03-19", "2026-05-01")).toBe("2026-03-19");
+    const windows = seasonWindows("2026-03-19", 150, [2026, 2024, 2022, 2020]);
+    expect(windows.map((window) => window.start)).toEqual(["2026-03-19", "2024-03-19", "2022-03-19", "2020-03-19"]);
   });
 });
 

@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { CATALOGS } from "@/lib/catalog";
-import { parseIncludedYears, seasonWindows } from "@/lib/dates";
+import { effectivePlantingDate, isIsoDate, parseIncludedYears, seasonWindows } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
@@ -70,6 +70,7 @@ export function FieldApp() {
   const [drawing, setDrawing] = useState(false);
   const [ring, setRing] = useState<LngLat[] | null>(null);
   const [plantingDate, setPlantingDate] = useState(defaultPlanting);
+  const [lastValidPlantingDate, setLastValidPlantingDate] = useState(defaultPlanting);
   const [seasonDays, setSeasonDays] = useState("150");
   const [harvestDate, setHarvestDate] = useState("");
   const [includedYears, setIncludedYears] = useState("");
@@ -83,7 +84,8 @@ export function FieldApp() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<YieldPayload | null>(null);
 
-  const years = useMemo(() => priorYears(plantingDate, includedYears), [plantingDate, includedYears]);
+  const seasonPlantingDate = effectivePlantingDate(plantingDate, lastValidPlantingDate);
+  const years = useMemo(() => priorYears(seasonPlantingDate, includedYears), [seasonPlantingDate, includedYears]);
   const acres = ring ? ringAcres(ring) : null;
 
   async function searchPlaces(text: string) {
@@ -140,6 +142,10 @@ export function FieldApp() {
 
   async function estimate() {
     setError("");
+    if (!isIsoDate(plantingDate)) {
+      setError("Enter a planting date.");
+      return;
+    }
     try {
       parseIncludedYears(includedYears, Number(plantingDate.slice(0, 4)));
     } catch (caught) {
@@ -355,7 +361,15 @@ export function FieldApp() {
         <p className="help">The result is an estimate only, in pounds of lint per acre. Dr. Juan A. Landivar developed the method.</p>
         <label className="field">
           Planting date
-          <input type="date" value={plantingDate} onChange={(event) => setPlantingDate(event.target.value)} />
+          <input
+            type="date"
+            value={plantingDate}
+            onChange={(event) => {
+              const value = event.target.value;
+              setPlantingDate(value);
+              if (isIsoDate(value)) setLastValidPlantingDate(value);
+            }}
+          />
         </label>
         <p className="help">Day 0 is the planting date. Every year uses this month and day. February 29 uses February 28 in years without that day.</p>
         <label className="field">
@@ -563,14 +577,15 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
 }
 
 function priorYears(plantingDate: string, includedText: string): number[] {
+  if (!isIsoDate(plantingDate)) return [];
   const plantingYear = Number(plantingDate.slice(0, 4));
-  if (!Number.isFinite(plantingYear)) return [];
+  let included: number[] | null = null;
   try {
-    const included = parseIncludedYears(includedText, plantingYear);
-    return seasonWindows(plantingDate, 150, included).filter((window) => window.kind === "prior").map((window) => window.year);
+    included = parseIncludedYears(includedText, plantingYear);
   } catch {
-    return seasonWindows(plantingDate, 150).filter((window) => window.kind === "prior").map((window) => window.year);
+    included = null;
   }
+  return seasonWindows(plantingDate, 150, included).filter((window) => window.kind === "prior").map((window) => window.year);
 }
 
 function defaultPlanting(): string {
