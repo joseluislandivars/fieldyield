@@ -1,16 +1,19 @@
-export const YIELD_UNITS = ["lbs/acre", "kg/ha", "@/ha", "qq/ha"] as const;
+export const YIELD_UNITS = ["lbs/acre", "kg/ha", "@/ha", "qq/ha", "tm/ha"] as const;
 export type YieldUnit = typeof YIELD_UNITS[number];
 export const DEFAULT_YIELD_UNIT: YieldUnit = "lbs/acre";
 export const MAX_YIELD = 8000;
 
 const KG_HA_PER_LB_ACRE = 1.12085116;
 const KG_PER_ARROBA = 15;
-const KG_PER_QUINTAL = 100;
+const KG_PER_LB = 0.45359237;
+const KG_PER_COTTON_QUINTAL = 100 * KG_PER_LB;
+const KG_PER_METRIC_TONNE = 1000;
 const factors: Record<YieldUnit, number> = {
   "lbs/acre": 1,
   "kg/ha": KG_HA_PER_LB_ACRE,
   "@/ha": KG_HA_PER_LB_ACRE / KG_PER_ARROBA,
-  "qq/ha": KG_HA_PER_LB_ACRE / KG_PER_QUINTAL,
+  "qq/ha": KG_HA_PER_LB_ACRE / KG_PER_COTTON_QUINTAL,
+  "tm/ha": KG_HA_PER_LB_ACRE / KG_PER_METRIC_TONNE,
 };
 
 export function fromLbsPerAcre(value: number, unit: YieldUnit) {
@@ -33,7 +36,7 @@ export function readYield(text: string, unit: YieldUnit): YieldEntry {
 export function yieldNumber(lbs: number, unit: YieldUnit, locale: string, input = false) {
   return fromLbsPerAcre(lbs, unit).toLocaleString(locale, {
     useGrouping: !input,
-    maximumFractionDigits: input || unit === "@/ha" || unit === "qq/ha" ? 2 : 0,
+    maximumFractionDigits: unit === "tm/ha" ? 3 : input || unit === "@/ha" || unit === "qq/ha" ? 2 : 0,
   });
 }
 

@@ -82,7 +82,7 @@ describe("NDVI PNG export", () => {
     const styles = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
     expect(component).toMatch(/className="chart-heading"[\s\S]*<h2>\{indexLabel\}<\/h2>[\s\S]*<button/);
     expect(component).toContain("ndviDownloadButton(t)");
-    expect(component).toContain("downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t), ndviPngPixelSize(chart))");
+    expect(component).toContain("downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t, sample), ndviPngPixelSize(chart))");
     expect(ndviPngFilename(2026, "canopeo")).toBe("fieldyield-canopy-cover-2026.png");
     expect(ndviPngFilename(2026, "mtci")).toBe("fieldyield-mtci-2026.png");
     expect(ndviPngFilename(2026, "exg")).toBe("fieldyield-exg-2026.png");

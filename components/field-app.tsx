@@ -7,6 +7,7 @@ import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
+import { predictionReliability } from "@/lib/reliability";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { LANGUAGES, messages, equationText, fitSummary, indexName, type Language, type Labels } from "@/lib/i18n";
 import { notice, YIELD_RANGE_ERROR } from "@/lib/notices";
@@ -47,9 +48,31 @@ type YieldPayload = {
   vegetationIndex?: VegetationIndex;
 };
 
+function usePreference<T extends string>(key: string, choices: readonly T[], fallback: T) {
+  const [value, setValue] = useState<T>(fallback);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      const saved = choices.find(choice => choice === stored);
+      if (saved) setValue(saved);
+    } catch {
+      // Browser storage may be blocked.
+    }
+  }, [key, choices]);
+  function update(next: T) {
+    setValue(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      // Keep the selection for this session.
+    }
+  }
+  return [value, update] as const;
+}
+
 export function FieldApp() {
-  const [lang, setLang] = useState<Language>("EN");
-  const [unit, setUnit] = useState<YieldUnit>(DEFAULT_YIELD_UNIT);
+  const [lang, setLang] = usePreference<Language>("fieldyield.language", LANGUAGES, "EN");
+  const [unit, setUnit] = usePreference<YieldUnit>("fieldyield.unit", YIELD_UNITS, DEFAULT_YIELD_UNIT);
   const t = messages[lang];
   useEffect(() => {
     document.documentElement.lang = t.locale;
@@ -87,13 +110,24 @@ export function FieldApp() {
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<YieldPayload | null>(null);
+  const [completed, setCompleted] = useState<{ request: string; payload: YieldPayload } | null>(null);
 
   const years = useMemo(
     () => pastYieldYears(isIsoDate(plantingDate) ? plantingDate : "", includedYears),
     [plantingDate, includedYears],
   );
   const acres = ring ? ringAcres(ring) : null;
+
+  // Compare against exactly what was submitted, even if inputs changed while streaming.
+  const history = years.map(year => ({ year, lbsPerAcre: yields[year]?.lbsPerAcre ?? null }));
+  const invalidYield = history.some(({ lbsPerAcre: value }) =>
+    value != null && (!Number.isFinite(value) || value < 0 || value > MAX_YIELD));
+  const request = JSON.stringify({
+    polygon: { type: "Polygon", coordinates: [ring] },
+    plantingDate, seasonDays: Number(seasonDays), cloudPercent, includedYears,
+    yieldDefault, vegetationIndex, yields: history,
+  });
+  const result = !invalidYield && completed?.request === request ? completed.payload : null;
 
   async function searchPlaces(text: string) {
     const interpreted = interpretQuery(text);
@@ -137,28 +171,18 @@ export function FieldApp() {
       setError("Draw the field on the map first.");
       return;
     }
-    const history = years.map(year => ({ year, lbsPerAcre: yields[year]?.lbsPerAcre ?? null }));
-    if (history.some(({ lbsPerAcre: value }) => value != null && (!Number.isFinite(value) || value < 0 || value > MAX_YIELD))) {
+    if (invalidYield) {
       setError(YIELD_RANGE_ERROR);
       return;
     }
     setBusy(true);
     setProgress(0);
-    setResult(null);
+    setCompleted(null);
     try {
       const response = await fetch("/api/yield", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/x-ndjson" },
-        body: JSON.stringify({
-          polygon: { type: "Polygon", coordinates: [ring] },
-          plantingDate,
-          seasonDays: Number(seasonDays),
-          cloudPercent,
-          includedYears,
-          yieldDefault,
-          vegetationIndex,
-          yields: history,
-        }),
+        body: request,
       });
       const contentType = response.headers.get("content-type") ?? "";
       if (!contentType.includes("application/x-ndjson") && !contentType.includes("text/event-stream")) {
@@ -168,7 +192,7 @@ export function FieldApp() {
           return;
         }
         setProgress(100);
-        setResult(body);
+        setCompleted({ request, payload: body });
         return;
       }
       if (!response.body) {
@@ -196,7 +220,7 @@ export function FieldApp() {
           }
           if (event.type === "result") {
             setProgress(100);
-            setResult(event);
+            setCompleted({ request, payload: event });
           }
         }
       }
@@ -451,6 +475,7 @@ export function FieldApp() {
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
         {error ? <p className="banner">{notice(error, lang, unit)}</p> : null}
+        {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
         {result ? <Results lang={lang} unit={unit} payload={result} /> : (
           <div className="stat">
             <div className="stat-label">{t.predicted}</div>
@@ -460,6 +485,28 @@ export function FieldApp() {
       </section>
       </div>
     </main>
+  );
+}
+
+function Reliability({ estimate, t }: { estimate: Estimate; t: Labels }) {
+  const info = predictionReliability(estimate);
+  if (!info) return null;
+  return (
+    <details className="reliability">
+      <summary>{t.reliability} <strong className={info.level}>{t[info.level]}</strong></summary>
+      <div className="help">
+        <p>{t.seasonsUsed} · {info.seasons}</p>
+        <p>{t.historyFit} (R²) · {info.r2 == null ? t.unavailable : info.r2.toLocaleString(t.locale, { maximumFractionDigits: 2 })}</p>
+        <p>{t.targetDates} · {info.dates}</p>
+        <p>{t.latestDay} · {info.lastDay ?? t.unavailable}</p>
+        {estimate.extrapolated && <p>{t.projection}</p>}
+        {info.weakHistory && <p>{t.weakHistory}</p>}
+        {info.sparse && <p>{t.sparse}</p>}
+        {info.outside && <p>{t.outsideRange}</p>}
+        {info.presets && <p>{t.presets}</p>}
+        <p>{t.guide}</p>
+      </div>
+    </details>
   );
 }
 
@@ -478,6 +525,7 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
         <div className="stat-value">
           {estimate.predictedLbsPerAcre == null ? t.unavailable : formatYield(estimate.predictedLbsPerAcre, unit, t.locale)}
         </div>
+        {payload.dataSource === "sentinel-2" && <Reliability estimate={estimate} t={t} />}
       </div>
       <div className="stat">
         <div className="stat-label">{indexLabel} · {t.average}</div>
@@ -490,7 +538,7 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
       <p className="help">{fitSummary(estimate.yieldComparison, unit, t)}</p>
       {estimate.slopeNote ? <p className="help">{t.slope.replace("{index}", indexLabel)}</p> : null}
       {estimate.equation ? <p className="help">{equationText(estimate.equation, indexLabel, unit, t)}</p> : null}
-      <CurveChart estimate={estimate} t={t} unit={unit} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
+      <CurveChart sample={payload.dataSource === "sample"} estimate={estimate} t={t} unit={unit} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
       <SeasonTable t={t} unit={unit} curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} indexLabel={indexLabel} />
       <h2>{indexLabel} · {t.comparison}</h2>
       <div className="table-scroll">
@@ -623,7 +671,7 @@ function YieldComparison({ comparison, unit, t }: { unit: YieldUnit; t: Labels; 
 }
 
 function CurveChart({
-  t, unit, estimate,
+  t, unit, estimate, sample,
   seasonDays,
   targetYear,
   indexLabel,
@@ -632,14 +680,15 @@ function CurveChart({
   t: Labels;
   unit: YieldUnit;
   estimate: Estimate;
+  sample: boolean;
   seasonDays: number;
   targetYear: number;
   indexLabel: string;
   vegetationIndex: VegetationIndex;
 }) {
   const chart = useMemo(() => buildNdviChart(estimate.curves, seasonDays, indexLabel, {
-    t, unit, estimate,
-  }), [estimate, seasonDays, indexLabel, t, unit]);
+    t, unit, estimate, sample,
+  }), [estimate, seasonDays, indexLabel, t, unit, sample]);
   const button = ndviDownloadButton(t);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const { width, height, left, top, plotRight, plotBottom, lineWidth, yTicks, xTicks, series, meanPoints, yLabel, xLabel } = chart;
@@ -652,7 +701,7 @@ function CurveChart({
           className={button.className}
           onClick={() => {
             setDownloadFailed(false);
-            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t), ndviPngPixelSize(chart)).catch(() => setDownloadFailed(true));
+            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t, sample), ndviPngPixelSize(chart)).catch(() => setDownloadFailed(true));
           }}
         >
           {button.label}

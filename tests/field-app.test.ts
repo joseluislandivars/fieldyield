@@ -48,6 +48,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   document.body.replaceChildren();
+  vi.restoreAllMocks();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -72,6 +74,8 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(".choice button").textContent).toBe(t.canopy);
     expect(get(".banner").textContent).toContain(["Draw", "dibuja", "desenhe"][n]);
+    expect(t.units["qq/ha"]).toContain("100");
+    for (const label of Object.values(t.units)) expect(label).toBe(label.toLowerCase());
     expect(Array.from(document.querySelectorAll("option"), option => option.text)).toEqual(Object.values(t.units));
   }
 });
@@ -87,7 +91,11 @@ it("converts both presets, preserves edits through every unit, and sends canonic
   select("@/ha");
   expect(historyInputs()[0].value).toBe("74.72");
   select("qq/ha");
-  expect(historyInputs()[0].value).toBe("11.21");
+  expect(historyInputs()[0].value).toBe("24.71");
+  expect(historyInputs()[0].placeholder).toBe("22.54");
+  select("tm/ha");
+  expect(historyInputs()[0].value).toBe("1.121");
+  expect(historyInputs()[0].placeholder).toBe("1.022");
   select("lbs/acre");
   expect(historyInputs()[0].value).toBe("1000");
   select("kg/ha");
@@ -123,6 +131,9 @@ it("converts both presets, preserves edits through every unit, and sends canonic
       expect(get(".results-sheet").textContent).toContain(`${t.yield} (${unit}) =`);
       click(".chart-download");
       const svg = vi.mocked(downloadNdviPng).mock.lastCall![0];
+      expect(document.querySelector(".reliability")).toBeNull();
+      expect(svg).toContain(t.sampleLabel);
+      expect(vi.mocked(downloadNdviPng).mock.lastCall![1]).toContain(t.sampleLabel.toLowerCase().replaceAll(" ", "-"));
       for (const text of [predicted, t.axis, t.legend, t.predicted, formatYield(1000, unit, t.locale)]) {
         expect(svg).toContain(text);
       }
@@ -144,4 +155,103 @@ it("fills the cloud track from 0% to 100% and keeps the current unit next to its
     select(unit);
     expect(get(".unit-field .unit-picker span").textContent).toBe(unit);
   }
+});
+
+function remount() {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root.render(createElement(FieldApp)));
+}
+
+it("remembers only language and yield unit between visits", () => {
+  click(".languages button:last-child");
+  select("tm/ha");
+  fill(historyInputs()[0], "1,1");
+  click("#draw");
+  remount();
+  expect(get(".languages [aria-pressed=true]").textContent).toBe("PT");
+  expect(document.querySelector("select")!.value).toBe("tm/ha");
+  expect(historyInputs()[0].value).toBe("");
+  expect(document.querySelector(".area-pill")).toBeNull();
+  expect(localStorage.length).toBe(2);
+  localStorage.setItem("fieldyield.language", "xx");
+  localStorage.setItem("fieldyield.unit", "bad");
+  remount();
+  expect(get(".languages [aria-pressed=true]").textContent).toBe("EN");
+  expect(document.querySelector("select")!.value).toBe("lbs/acre");
+});
+
+it("still allows selection if storage is disabled", () => {
+  const blocked = () => { throw new Error("denied"); };
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  remount();
+  click(".languages button:nth-child(2)");
+  select("kg/ha");
+  expect(document.documentElement.lang).toBe("es-ES");
+});
+
+function fieldPayload() {
+  const estimate = estimateFromObservations({
+    seasonDays: 150, todayDaysAfterPlanting: 150, harvestedYieldsLbsPerAcre: [],
+    seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
+  });
+  return { dataSource: "sentinel-2", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate };
+}
+
+it("shows reliability in all languages and hides outdated results until inputs match or are rerun", async () => {
+  vi.stubGlobal("fetch", async () => Response.json(fieldPayload()));
+  click("#draw");
+  await act(async () => get(".primary").click());
+  for (const [i, lang] of LANGUAGES.entries()) {
+    click(`.languages button:nth-child(${i + 1})`);
+    select(YIELD_UNITS[i]);
+    const t = messages[lang];
+    expect(get(".reliability summary").textContent).toContain(t.reliability);
+    expect(get(".reliability").textContent).toContain(t.targetDates);
+    click(".chart-download");
+    const [svg, filename] = vi.mocked(downloadNdviPng).mock.lastCall!;
+    expect(svg).not.toContain(t.sampleLabel);
+    expect(filename).toBe("fieldyield-ndvi-2025.png");
+    fill(historyInputs()[0], "15");
+    expect(get('[role="status"]').textContent).toBe(t.stale);
+    expect(document.querySelector(".chart-download")).toBeNull();
+    fill(historyInputs()[0], "");
+    expect(get(".chart-download")).toBeTruthy();
+  }
+  for (const [selector, edit, reset] of [
+    ['[type="date"]', "2025-05-01", ""], ['[type="range"]', "100", "25"],
+    ['[inputmode="numeric"]', "151", "150"], ['[placeholder="2020, 2022, 2024"]', "2025,2024", "2025,2023,2021,2019"],
+  ]) {
+    const input = document.querySelector<HTMLInputElement>(selector)!;
+    fill(input, edit);
+    expect(document.querySelector(".reliability")).toBeNull();
+    fill(input, reset);
+    expect(get(".reliability")).toBeTruthy();
+  }
+  click(".choice button:first-child");
+  expect(get('[role="status"]').textContent).toBe(messages.PT.stale);
+  await act(async () => get(".primary").click());
+  expect(document.querySelector('[role="status"]')).toBeNull();
+  click(".choice[aria-label='" + messages.PT.preset + "'] button:last-child");
+  expect(document.querySelector(".chart-download")).toBeNull();
+  click(".choice[aria-label='" + messages.PT.preset + "'] button:first-child");
+  expect(get(".chart-download")).toBeTruthy();
+  click(".area-pill button");
+  expect(document.querySelector(".chart-download")).toBeNull();
+});
+
+it("flags a streamed estimate if inputs changed before the response arrived", async () => {
+  let resolve!: (response: Response) => void;
+  vi.stubGlobal("fetch", () => new Promise<Response>(done => { resolve = done; }));
+  click("#draw");
+  click(".primary");
+  fill(historyInputs()[0], "invalid");
+  await act(async () => resolve(new Response(JSON.stringify({ type: "result", ...fieldPayload() }) + "\n",
+    { headers: { "content-type": "application/x-ndjson" } })));
+  expect(get('[role="status"]').textContent).toBe(messages.EN.stale);
+  expect(document.querySelector(".chart-download")).toBeNull();
+  fill(historyInputs()[0], "");
+  expect(get(".reliability")).toBeTruthy();
 });

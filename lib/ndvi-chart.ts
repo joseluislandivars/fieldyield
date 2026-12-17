@@ -31,6 +31,7 @@ export type NdviChart = {
   title: string;
   meanLabel: string;
   prediction: string;
+  sampleLabel: string;
   width: number;
   height: number;
   left: number;
@@ -52,9 +53,10 @@ export function ndviDownloadButton(t = messages.EN): { type: "button"; label: st
   return { type: "button", label: t.download, className: "chart-download" };
 }
 
-export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX, t = messages.EN): string {
+export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX, t = messages.EN, sample = false): string {
   const slug = index === "canopeo" ? t.canopy.toLowerCase().replaceAll(" ", "-") : vegetationPngSlug(index);
-  return `fieldyield-${slug}-${targetYear}.png`;
+  const suffix = sample ? "-" + t.sampleLabel.toLowerCase().replaceAll(" ", "-") : "";
+  return `fieldyield-${slug}-${targetYear}${suffix}.png`;
 }
 
 export function ndviTargetYear(curves: { year: number; kind: string }[], plantingDate: string): number {
@@ -70,7 +72,7 @@ export function ndviPngPixelSize(chart: Pick<NdviChart, "exportWidth" | "exportH
 }
 
 export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title = NDVI_CHART_TITLE,
-  display?: { t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields"> },
+  display?: { sample?: boolean; t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields"> },
 ): NdviChart {
   const t = display?.t ?? messages.EN;
   const predicted = display?.estimate.predictedLbsPerAcre;
@@ -121,6 +123,7 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title 
     xTicks,
     title,
     prediction,
+    sampleLabel: display?.sample ? t.sampleLabel : "",
     meanLabel: t.legend,
     yLabel: { x: 16, y: top + (plotBottom - top) / 2, text: title },
     xLabel: { x: left + (plotRight - left) / 2, y: height - 8, text: t.axis },
@@ -136,6 +139,9 @@ export function renderNdviPngSvg(chart: NdviChart, scale = NDVI_PNG_SCALE): stri
   const legend = legendLayout(chart.series, chart.meanPoints ? chart.meanLabel : "", chart.exportWidth);
   const font = xml(FONT);
   const titleHeight = TITLE_BAND + (chart.prediction ? 22 : 0);
+  const badge = chart.sampleLabel
+    ? `<rect x="258" y="2" width="160" height="26" rx="8" fill="#fff1c7"/><text x="338" y="20" text-anchor="middle" font-family="${font}" font-size="13" font-weight="700" fill="#794300">${xml(chart.sampleLabel)}</text>`
+    : "";
   const subtitle = chart.prediction
     ? `<text x="2" y="42" font-family="${font}" font-size="12" fill="#1d1d1f">${xml(chart.prediction)}</text>`
     : "";
@@ -158,7 +164,7 @@ export function renderNdviPngSvg(chart: NdviChart, scale = NDVI_PNG_SCALE): stri
     const fill = item.current ? "#1d1d1f" : "#6e6e73";
     return `<line x1="${item.x + 1}" y1="${item.y}" x2="${item.x + 21}" y2="${item.y}" stroke="${item.color}" stroke-width="${chart.lineWidth}" stroke-linecap="round"${dash}/><text x="${item.x + 28}" y="${item.y}" dominant-baseline="middle" font-family="${font}" font-size="12"${weight} fill="${fill}">${xml(item.label)}</text>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixel.width}" height="${pixel.height}" viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"><rect width="${chart.exportWidth}" height="${chart.exportHeight}" fill="#ffffff"/><text x="1" y="22" font-family="${font}" font-size="17" font-weight="600" fill="#1d1d1f">${xml(chart.title)}</text>${subtitle}<g transform="translate(0,${titleHeight})">${plot}</g><g id="ndvi-legend" transform="translate(0,${titleHeight + chart.height + legend.offset})">${legendMarkup}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixel.width}" height="${pixel.height}" viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"><rect width="${chart.exportWidth}" height="${chart.exportHeight}" fill="#ffffff"/><text x="1" y="22" font-family="${font}" font-size="17" font-weight="600" fill="#1d1d1f">${xml(chart.title)}</text>${badge}${subtitle}<g transform="translate(0,${titleHeight})">${plot}</g><g id="ndvi-legend" transform="translate(0,${titleHeight + chart.height + legend.offset})">${legendMarkup}</g></svg>`;
 }
 
 export function downloadNdviPng(svg: string, filename: string, pixelSize: { width: number; height: number }): Promise<void> {

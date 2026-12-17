@@ -2,7 +2,7 @@
 
 FieldYield estimates cotton **lint yield** for a field you draw on a map. The yield is an **estimate only**. The method is from **Dr. Juan A. Landivar**.
 
-Choose **EN**, **ES**, or **PT** in the search bar. English is the default. The chart and its PNG export follow the language and yield unit selected on the page.
+Choose **EN**, **ES**, or **PT** in the search bar. The first visit uses English and lbs/acre. This browser remembers the language and yield unit when storage is available. Field boundaries, yields and predictions are never saved as preferences. The chart and its PNG export follow the language and yield unit selected on the page.
 
 The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates and switch basemaps.
 
@@ -36,7 +36,7 @@ To include the concurrent quota test, set `FIELDYIELD_TEST_DATABASE_URL` to an i
 4. Optionally list the years to include, such as `2025, 2023, 2021, 2019`. With a blank planting date, the latest listed year is the target and the others are earlier yield inputs. The current calendar year is not added. Leave both blank to use the current Chicago year and the five years before it. A typed planting date still sets the target year if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the earlier years.
 5. Leave the season at 150 days, or change the season length. **150 days is only a rough Texas cotton season.** Each included year runs from its planting date through that many days.
 6. Set the cloud-cover limit. The range is **0% to 100%**, with **25%** selected initially. The selected percentage sets the maximum cloud and shadow cover over the field. Cloudy pixels are masked out, and a date above this limit is skipped. Planting-date estimates do not use this limit.
-7. Choose **lbs/acre** (default), **kg/ha**, **@/ha**, or **qq/ha**. Calculations use lbs/acre throughout. One lb/acre equals 1.12085116 kg/ha. An arroba is 15 kg and a quintal is 100 kg. Switching units leaves the original values intact.
+7. Choose **lbs/acre** (default), **kg/ha**, **@/ha**, **qq/ha**, or **tm/ha**. Calculations use lbs/acre throughout. One lb/acre equals 1.12085116 kg/ha. An arroba is 15 kg. Each cotton quintal is 100 lbs (45.359237 kg). A metric tonne is 1,000 kg. Switching units leaves the original values intact.
 8. Harvested yield starts from Texas NASS for that year, or from Driscoll Field if you switch to it. A number you type replaces that year. One default is always selected.
 
 Each year without a typed date gets a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If you typed a date and an earlier year cannot be estimated, that year uses the month and day you entered and is labeled **Fallback**. If the planting date is blank and a year cannot be estimated, it uses the median month and day of the years detected in that run, or April 1 when none are detected. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**. When the target date was estimated or is a fallback, the page shows one line such as “Estimated planting date: Mar 24, 2025”.
@@ -48,7 +48,17 @@ Each year without a typed date gets a planting date from Sentinel-2 MSAVI2. The 
 - **Season average** of the selected vegetation index (Canopy Cover, ExG, GNDVI, NDVI, or MTCI). This is calculated. You do not type it. NDVI is the default.
 - The curve and the 5-day series for each season, with units on every value.
 
-If the satellite service fails, the page says the numbers are **sample data**.
+Changing a field or calculation input hides the previous prediction, chart and download until you run a new estimate or restore the original inputs. Changing language or display units preserves the result. This also applies to edits made while imagery is loading.
+
+If the satellite service fails and the app uses **sample data**, the page, exported chart and filename identify the example in the selected language.
+
+### Prediction reliability
+
+Expand the rating under a Sentinel-2 prediction to see the historical yield regression R², number of seasons, target year image count and last observed day. This heuristic describes the available evidence. It is not a probability, confidence interval or validation of forecast accuracy. No rating appears for examples or unavailable predictions.
+
+- **Limited** applies when fewer than three prior seasons support the line, historical yields have no variation, the slope is nonpositive, either the yield or target curve fit has R² below 0.5, fewer than eight target dates are usable, observations end before 60% of the season, or the target index lies outside the fitted historical range.
+- **Strong** requires at least five prior seasons with entered yields, at least twelve usable target dates, observations through 90% of the season and both R² values of at least 0.8. Any limit above takes priority.
+- **Moderate** covers the remaining cases. Preset yields can receive at most this rating.
 
 ## The method
 

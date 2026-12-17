@@ -635,6 +635,40 @@ select:focus-visible {
   font-weight: 600;
 }
 
+.reliability {
+  margin-top: 6px;
+  font-size: var(--label-size);
+}
+
+.reliability summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.reliability strong {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #185383;
+  background: #e0edfc;
+  font-weight: 600;
+}
+
+.reliability .limited {
+  color: #794300;
+  background: #fff1c7;
+}
+
+.reliability .strong {
+  color: #17603b;
+  background: #daf3e5;
+}
+
+.reliability p {
+  margin: 5px 0 0;
+}
+
 .banner {
   margin: 8px 0;
   border-radius: 12px;
