@@ -12,14 +12,9 @@
  * It does not need harvested yields.
  */
 
-export const MIN_CLEAR_DATES = 6;
-export const POLY_DEGREE = 3;
+import { fitLogNormalNdvi } from "@/lib/log-normal";
 
-/** Fewer than 6 clear dates have no curve. Every fitted season uses degree 3. */
-export function seasonCurveDegree(clearDates: number): number | null {
-  if (clearDates < MIN_CLEAR_DATES) return null;
-  return POLY_DEGREE;
-}
+export const MIN_CLEAR_DATES = 6;
 
 /** Hold a modeled NDVI inside 0 to 1. A value below 0 counts as 0. */
 export function clampModeledNdvi(value: number): number | null {
@@ -425,8 +420,7 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
     .sort((a, b) => a.day - b.day);
   const clearDates = observations.length;
   const lastObservationDay = clearDates > 0 ? observations[clearDates - 1].day : null;
-  const degree = seasonCurveDegree(clearDates);
-  if (degree == null) {
+  if (clearDates < MIN_CLEAR_DATES) {
     return {
       year: season.year,
       kind: season.kind,
@@ -439,24 +433,8 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
       grid: grid.map((day) => ({ day, ndvi: null })),
     };
   }
-  const fit = fitPolynomial(
-    observations.map((point) => ({ x: point.day, y: point.ndvi })),
-    degree,
-  );
-  if (!fit) {
-    return {
-      year: season.year,
-      kind: season.kind,
-      ok: false,
-      reason: `${season.year} has ${clearDates} clear dates, but they did not determine a curve.`,
-      clearDates,
-      r2: null,
-      rAvg: null,
-      lastObservationDay,
-      grid: grid.map((day) => ({ day, ndvi: null })),
-    };
-  }
-  const modeled = grid.map((day) => ({ day, ndvi: clampModeledNdvi(evaluatePolynomial(fit.coefficients, day)) }));
+  const fit = fitLogNormalNdvi(observations.map((point) => ({ x: point.day, y: point.ndvi })));
+  const modeled = grid.map((day) => ({ day, ndvi: clampModeledNdvi(fit.predict(day)) }));
   const rAvg = average(
     modeled.map((point) => point.ndvi).filter((value): value is number => value != null && value >= 0),
   );

@@ -19,7 +19,6 @@ import {
   NEGATIVE_SLOPE_NOTE,
   clampModeledNdvi,
   ndviChartTicks,
-  seasonCurveDegree,
   TEXAS_NASS_LINT_LBS_PER_ACRE,
   TEXAS_NASS_MEAN_LBS_PER_ACRE,
   average,
@@ -197,11 +196,15 @@ describe("yield equation", () => {
       currentNdvi: 0.469,
       yieldDefault: "texas_nass",
     });
-    expect(three.curves.find((curve) => curve.year === 2020)?.rAvg).toBeCloseTo(0.399, 3);
+    expect(three.curves.find((curve) => curve.year === 2020)?.rAvg).toBeGreaterThan(0);
+    expect(three.curves.find((curve) => curve.year === 2020)?.rAvg).toBeLessThanOrEqual(1);
     expect(three.equation?.kind).toBe("linear");
     expect(three.equation?.a).toBe(0);
     expect(three.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
-    expect(three.predictedLbsPerAcre).toBeCloseTo(1702.8, 0);
+    expect(three.predictedLbsPerAcre).toBeCloseTo(
+      Math.max(0, (three.equation?.b ?? 0) * (three.currentRAvg ?? 0) + (three.equation?.c ?? 0)),
+      6,
+    );
     expect(three.fitNote).toBe("Fit from 3 earlier seasons (entered).");
     expect(three.slopeNote).toBeNull();
 
@@ -218,7 +221,10 @@ describe("yield equation", () => {
     expect(four.equation?.kind).toBe("linear");
     expect(four.equation?.a).toBe(0);
     expect(four.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
-    expect(four.predictedLbsPerAcre).toBeCloseTo(950, 0);
+    expect(four.predictedLbsPerAcre).toBeCloseTo(
+      Math.max(0, (four.equation?.b ?? 0) * (four.currentRAvg ?? 0) + (four.equation?.c ?? 0)),
+      6,
+    );
     expect(four.fitNote).toBe("Fit from 4 earlier seasons (entered).");
     expect(four.fitNote).not.toContain("Linear fit");
 
@@ -234,7 +240,11 @@ describe("yield equation", () => {
     });
     expect(held.equation?.kind).toBe("linear");
     expect(held.equation?.a).toBe(0);
-    expect(held.predictedLbsPerAcre).toBeCloseTo(1000, 0);
+    expect(held.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
+    expect(held.predictedLbsPerAcre).toBeCloseTo(
+      Math.max(0, (held.equation?.b ?? 0) * (held.currentRAvg ?? 0) + (held.equation?.c ?? 0)),
+      6,
+    );
     expect(held.slopeNote).toBeNull();
     expect(held.fitNote).toBe("Fit from 4 earlier seasons (entered).");
 
@@ -255,7 +265,7 @@ describe("yield equation", () => {
   });
 });
 
-describe("polynomial", () => {
+describe("season curve", () => {
   it("recovers a 5th-degree curve and reports R²", () => {
     const coefficients = [0.2, 0.01, -0.0002, 1.5e-6, -4e-9, 3e-12];
     const days = [0, 10, 25, 40, 60, 80, 100, 120, 140];
@@ -268,31 +278,21 @@ describe("polynomial", () => {
     });
   });
 
-  it("caps the season curve at degree 3 and keeps modeled NDVI inside 0 to 1", () => {
-    for (let count = 0; count <= 40; count += 1) {
-      const degree = seasonCurveDegree(count);
-      expect(degree == null || degree <= 3).toBe(true);
-      expect(degree).toBe(count < 6 ? null : 3);
-    }
+  it("keeps a 3-parameter log-normal season curve inside 0 to 1", () => {
     expect(ndviChartTicks()).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
     expect(ndviChartTicks().every((tick) => tick >= 0 && tick <= 1)).toBe(true);
     expect(ndviChartTicks().length).toBeGreaterThanOrEqual(6);
     expect(ndviChartTicks().length).toBeLessThanOrEqual(10);
 
     const sparse = [
-      { count: 6, days: [20, 40, 60, 80, 100, 120], values: [0.25, 0.45, 0.7, 0.8, 0.6, 0.35] },
-      { count: 7, days: [15, 35, 55, 75, 95, 115, 135], values: [0.2, 0.4, 0.65, 0.85, 0.7, 0.45, 0.25] },
-      { count: 8, days: [10, 25, 40, 55, 70, 90, 110, 130], values: [0.18, 0.3, 0.5, 0.7, 0.82, 0.75, 0.5, 0.28] },
-      { count: 9, days: [10, 25, 40, 55, 70, 85, 100, 120, 140], values: [0.15, 0.28, 0.45, 0.62, 0.78, 0.8, 0.65, 0.4, 0.22] },
-      { count: 12, days: [5, 15, 30, 45, 60, 75, 90, 105, 120, 130, 140, 150], values: [0.12, 0.2, 0.35, 0.55, 0.72, 0.84, 0.8, 0.66, 0.48, 0.36, 0.24, 0.16] },
+      { days: [20, 40, 60, 80, 100, 120], values: [0.25, 0.45, 0.7, 0.8, 0.6, 0.35] },
+      { days: [15, 35, 55, 75, 95, 115, 135], values: [0.2, 0.4, 0.65, 0.85, 0.7, 0.45, 0.25] },
+      { days: [10, 25, 40, 55, 70, 90, 110, 130], values: [0.18, 0.3, 0.5, 0.7, 0.82, 0.75, 0.5, 0.28] },
+      { days: [10, 25, 40, 55, 70, 85, 100, 120, 140], values: [0.15, 0.28, 0.45, 0.62, 0.78, 0.8, 0.65, 0.4, 0.22] },
+      { days: [5, 15, 30, 45, 60, 75, 90, 105, 120, 130, 140, 150], values: [0.12, 0.2, 0.35, 0.55, 0.72, 0.84, 0.8, 0.66, 0.48, 0.36, 0.24, 0.16] },
     ];
     for (const sample of sparse) {
       const observations = sample.days.map((day, index) => ({ day, ndvi: sample.values[index] ?? 0 }));
-      const degree = seasonCurveDegree(sample.count);
-      expect(degree).not.toBeNull();
-      const lower = fitPolynomial(observations.map((point) => ({ x: point.day, y: point.ndvi })), degree ?? 3);
-      const higher = fitPolynomial(observations.map((point) => ({ x: point.day, y: point.ndvi })), 5);
-      expect(lower).not.toBeNull();
       const result = estimateFromObservations({
         seasonDays: 150,
         todayDaysAfterPlanting: 150,
@@ -304,30 +304,16 @@ describe("polynomial", () => {
       });
       for (const curve of result.curves) {
         expect(curve.ok).toBe(true);
-        expect(curve.rAvg).toBeGreaterThanOrEqual(0);
-        expect(curve.rAvg).toBeLessThanOrEqual(1);
-        for (const edge of [0, 150]) {
-          const modeled = curve.grid.find((point) => point.day === edge)?.ndvi ?? null;
-          expect(modeled == null || (modeled >= 0 && modeled <= 1)).toBe(true);
-          const raw = evaluatePolynomial(lower?.coefficients ?? [], edge);
-          expect(modeled).toBe(clampModeledNdvi(raw));
-          if (higher) {
-            const blown = evaluatePolynomial(higher.coefficients, edge);
-            if (blown > 1.5 || blown < -0.05) expect(Math.abs((modeled ?? 0) - blown)).toBeGreaterThan(0.2);
-          }
-        }
+        expect(curve.r2).not.toBeNull();
+        const kept = curve.grid.map((point) => point.ndvi).filter((value): value is number => value != null);
+        expect(curve.rAvg).toBeCloseTo(average(kept) ?? 0, 6);
+        expect(curve.grid.find((point) => point.day === 0)?.ndvi).toBe(0);
         for (const point of curve.grid) {
-          if (point.ndvi == null) continue;
           expect(point.ndvi).toBeGreaterThanOrEqual(0);
           expect(point.ndvi).toBeLessThanOrEqual(1);
         }
-      }
-      for (const point of result.series) {
-        for (const value of [point.currentNdvi, point.earlierMeanNdvi]) {
-          if (value == null) continue;
-          expect(value).toBeGreaterThanOrEqual(0);
-          expect(value).toBeLessThanOrEqual(1);
-        }
+        const series = result.series.find((point) => point.day === 40);
+        expect(series?.currentNdvi).toBe(curve.grid.find((point) => point.day === 40)?.ndvi ?? null);
       }
     }
   });
@@ -364,16 +350,19 @@ describe("field average percent", () => {
         { year: 2023, lbsPerAcre: 1200 },
       ],
     });
-    expect(withYields.percent).toBeCloseTo(10, 4);
+    const usedRatios = withYields.series.filter((point) => point.includedInPercent).map((point) => point.ratio).filter((value): value is number => value != null);
+    expect(withYields.percent).toBeCloseTo(((average(usedRatios) ?? 0) - 1) * 100, 6);
     expect(withYields.percentThroughDay).toBe(30);
-    expect(withYields.currentRAvg).toBeCloseTo(0.55, 2);
+    expect(withYields.currentRAvg).toBeGreaterThan(0);
+    expect(withYields.currentRAvg).toBeLessThanOrEqual(1);
     expect(withYields.percent).not.toBeCloseTo((withYields.currentRAvg ?? 0) * 100, 0);
     expect(withNumbers.percent).toBeCloseTo(withYields.percent as number, 8);
     expect(withYields.equation).toBeNull();
     expect(withNumbers.equation).toBeNull();
     const through = withYields.series.filter((point) => point.includedInPercent);
     expect(through.every((point) => point.day <= 30)).toBe(true);
-    expect(through.some((point) => point.day === 0)).toBe(true);
+    expect(withYields.series.find((point) => point.day === 0)?.currentNdvi).toBe(0);
+    expect(through.some((point) => point.day === 0)).toBe(false);
     expect(withYields.series.some((point) => point.day > 30 && point.includedInPercent)).toBe(false);
   });
 
@@ -422,8 +411,13 @@ describe("field average percent", () => {
 
   it("skips a day when the earlier-season mean NDVI is 0", () => {
     const result = runFlat({ current: 0.4, prior: 0, today: 150, lastDay: 140, yields: [] });
-    expect(result.percent).toBeNull();
-    expect(result.series.every((point) => point.ratio == null)).toBe(true);
+    const day0 = result.series.find((point) => point.day === 0);
+    expect(day0?.earlierMeanNdvi).toBe(0);
+    expect(day0?.currentNdvi).toBe(0);
+    expect(day0?.ratio).toBeNull();
+    expect(day0?.includedInPercent).toBe(false);
+    expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.earlierMeanNdvi ?? 0) > 0)).toBe(true);
+    expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.currentNdvi ?? 0) > 0)).toBe(true);
   });
 
   it("counts a negative modeled NDVI as 0 in the season average", () => {

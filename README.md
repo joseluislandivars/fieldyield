@@ -43,7 +43,7 @@ NDVI is `(near infrared − red) / (near infrared + red)`. Collection 1 reflecta
 
 That is done for this season, from the planting date you enter, and for the earlier years you list. Each other year first gets its own planting date: Sentinel-2 scenes from day-of-year 40 through 175, without the yield cloud limit, keeping the newest processing baseline when a date was reprocessed. The field is pulled in 18 meters. Pixels must be vegetation or bare soil, at least 70 percent of the buffered field, and the field median MSAVI2 has to rise 0.05 after the spring minimum. The planting date is that crossing minus 40 days. Left blank, the years are the current season and the **five earlier seasons**.
 
-Each season with at least **6 clear dates** gets a degree-3 polynomial curve, with day in days after planting. The degree does not rise above 3 when more clear dates are available. The page shows the fit R² and the clear-date count. A season with fewer than 6 clear dates is named and left out. Modeled NDVI on the 5-day grid is held inside 0 to 1: a step below 0 counts as 0, and a step above 1 counts as 1, in the season average, the 5-day comparison, and the chart.
+Each season with at least **6 clear dates** gets a 3-parameter log-normal curve, with day in days after planting. The page shows the fit R² and the clear-date count. A season with fewer than 6 clear dates is named and left out. Modeled NDVI on the 5-day grid is held inside 0 to 1: a step below 0 counts as 0, and a step above 1 counts as 1, in the season average, the 5-day comparison, and the chart.
 
 The curve is then read every **5 days** from day 0 through the season length (150 days unless you change it).
 
