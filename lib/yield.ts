@@ -1,30 +1,30 @@
 /**
  * Cotton lint yield math demonstrated by Dr. Juan A. Landivar.
  *
- * R Avg is the average of one season's modeled NDVI on the 5-day grid,
- * leaving out a step below 0. It is not the average of (this season / the multi-year mean).
+ * R Avg is the average of one season's modeled NDVI on the 5-day grid.
+ * Each sample is clamped to 0–1, and a step below 0 counts as 0.
+ * It is not the average of (this season / the multi-year mean).
  *
  * The percent above or below the field average is a separate comparison:
  * mean of (current modeled NDVI / earlier-season mean NDVI) through the
  * latest usable day, then (that mean - 1) * 100. A step is skipped unless both
- * values are above 0. Negative curve values are left out of the earlier mean.
+ * values are above 0. A clamped 0 stays visible and stays in R Avg.
  * It does not need harvested yields.
  */
 
 export const MIN_CLEAR_DATES = 6;
-export const POLY_DEGREE = 5;
+export const POLY_DEGREE = 3;
 
-/** 6–7 clear dates use degree 3, 8–9 use degree 4, and 10 or more use degree 5. */
+/** Fewer than 6 clear dates have no curve. Every fitted season uses degree 3. */
 export function seasonCurveDegree(clearDates: number): number | null {
   if (clearDates < MIN_CLEAR_DATES) return null;
-  if (clearDates <= 7) return 3;
-  if (clearDates <= 9) return 4;
   return POLY_DEGREE;
 }
 
-/** Cap a modeled NDVI at 1. A value below 0 is left out, the same as a missing step. */
+/** Hold a modeled NDVI inside 0 to 1. A value below 0 counts as 0. */
 export function clampModeledNdvi(value: number): number | null {
-  if (!Number.isFinite(value) || value < 0) return null;
+  if (!Number.isFinite(value)) return null;
+  if (value < 0) return 0;
   return value > 1 ? 1 : value;
 }
 
@@ -477,7 +477,7 @@ function ratioAt(day: number, current: SeasonCurve | null, priors: SeasonCurve[]
   const currentNdvi = current?.ok ? (current.grid.find((point) => point.day === day)?.ndvi ?? null) : null;
   const earlierValues = priors
     .map((curve) => curve.grid.find((point) => point.day === day)?.ndvi ?? null)
-    .filter((value): value is number => value != null && Number.isFinite(value) && value > 0);
+    .filter((value): value is number => value != null && Number.isFinite(value) && value >= 0);
   const earlierMeanNdvi = average(earlierValues);
   const ratio =
     currentNdvi == null || currentNdvi <= 0 || earlierMeanNdvi == null || earlierMeanNdvi <= 0

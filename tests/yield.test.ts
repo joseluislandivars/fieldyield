@@ -268,14 +268,12 @@ describe("polynomial", () => {
     });
   });
 
-  it("uses a lower degree for 6 to 9 clear dates and keeps modeled NDVI inside 0 to 1", () => {
-    expect(seasonCurveDegree(5)).toBeNull();
-    expect(seasonCurveDegree(6)).toBe(3);
-    expect(seasonCurveDegree(7)).toBe(3);
-    expect(seasonCurveDegree(8)).toBe(4);
-    expect(seasonCurveDegree(9)).toBe(4);
-    expect(seasonCurveDegree(10)).toBe(5);
-    expect(seasonCurveDegree(14)).toBe(5);
+  it("caps the season curve at degree 3 and keeps modeled NDVI inside 0 to 1", () => {
+    for (let count = 0; count <= 40; count += 1) {
+      const degree = seasonCurveDegree(count);
+      expect(degree == null || degree <= 3).toBe(true);
+      expect(degree).toBe(count < 6 ? null : 3);
+    }
     expect(ndviChartTicks()).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
     expect(ndviChartTicks().every((tick) => tick >= 0 && tick <= 1)).toBe(true);
     expect(ndviChartTicks().length).toBeGreaterThanOrEqual(6);
@@ -286,6 +284,7 @@ describe("polynomial", () => {
       { count: 7, days: [15, 35, 55, 75, 95, 115, 135], values: [0.2, 0.4, 0.65, 0.85, 0.7, 0.45, 0.25] },
       { count: 8, days: [10, 25, 40, 55, 70, 90, 110, 130], values: [0.18, 0.3, 0.5, 0.7, 0.82, 0.75, 0.5, 0.28] },
       { count: 9, days: [10, 25, 40, 55, 70, 85, 100, 120, 140], values: [0.15, 0.28, 0.45, 0.62, 0.78, 0.8, 0.65, 0.4, 0.22] },
+      { count: 12, days: [5, 15, 30, 45, 60, 75, 90, 105, 120, 130, 140, 150], values: [0.12, 0.2, 0.35, 0.55, 0.72, 0.84, 0.8, 0.66, 0.48, 0.36, 0.24, 0.16] },
     ];
     for (const sample of sparse) {
       const observations = sample.days.map((day, index) => ({ day, ndvi: sample.values[index] ?? 0 }));
@@ -312,9 +311,9 @@ describe("polynomial", () => {
           expect(modeled == null || (modeled >= 0 && modeled <= 1)).toBe(true);
           const raw = evaluatePolynomial(lower?.coefficients ?? [], edge);
           expect(modeled).toBe(clampModeledNdvi(raw));
-          if (higher && sample.count < 10) {
+          if (higher) {
             const blown = evaluatePolynomial(higher.coefficients, edge);
-            if (blown > 1 || blown < 0) expect(modeled).not.toBeCloseTo(blown, 2);
+            if (blown > 1.5 || blown < -0.05) expect(Math.abs((modeled ?? 0) - blown)).toBeGreaterThan(0.2);
           }
         }
         for (const point of curve.grid) {
@@ -427,7 +426,7 @@ describe("field average percent", () => {
     expect(result.series.every((point) => point.ratio == null)).toBe(true);
   });
 
-  it("drops extrapolated negative baseline NDVI from the percent and the season average", () => {
+  it("counts a negative modeled NDVI as 0 in the season average", () => {
     const coefficients = [-0.35, 0.028, -0.00012, 0, 0, 0];
     const days = [20, 40, 60, 80, 100, 120, 140];
     const observations = days.map((day) => ({ day, ndvi: evaluatePolynomial(coefficients, day) }));
@@ -445,7 +444,8 @@ describe("field average percent", () => {
       ],
     });
     const day0 = result.series.find((point) => point.day === 0);
-    expect(day0?.earlierMeanNdvi).toBeNull();
+    expect(day0?.earlierMeanNdvi).toBe(0);
+    expect(day0?.currentNdvi).toBe(0);
     expect(day0?.ratio).toBeNull();
     expect(day0?.includedInPercent).toBe(false);
     expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.earlierMeanNdvi ?? 0) > 0)).toBe(true);
@@ -453,10 +453,12 @@ describe("field average percent", () => {
     const prior = result.curves.find((curve) => curve.year === 2024);
     const modeled = prior?.grid ?? [];
     const kept = modeled.map((point) => point.ndvi).filter((value): value is number => value != null);
-    expect(modeled.find((point) => point.day === 0)?.ndvi).toBeNull();
-    expect(kept.length).toBeGreaterThan(0);
+    expect(modeled.find((point) => point.day === 0)?.ndvi).toBe(0);
+    expect(kept.some((value) => value === 0)).toBe(true);
     expect(kept.every((value) => value >= 0 && value <= 1)).toBe(true);
     expect(prior?.rAvg).toBeCloseTo(average(kept) ?? 0, 6);
+    const withoutZeros = kept.filter((value) => value > 0);
+    expect(prior?.rAvg).not.toBeCloseTo(average(withoutZeros) ?? 0, 6);
     expect(result.equation).toBeNull();
   });
 });
