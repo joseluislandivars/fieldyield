@@ -1,10 +1,9 @@
 "use client";
 
-import { FileUp, Images, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
+import { FileUp, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
-import { CATALOGS } from "@/lib/catalog";
 import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
@@ -14,27 +13,9 @@ import {
   formatThroughDay,
   formatVersusFieldAverage,
 } from "@/lib/format";
-import { defaultHarvestedYield, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
+import { defaultHarvestedYield, ndviChartTicks, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
 
 type Place = { id: string; label: string; detail: string; lng: number; lat: number };
-
-type ImageryScene = {
-  id: string;
-  title: string;
-  acquired: string | null;
-  cloudPercent: number | null;
-  tileTemplate: string | null;
-  externalUrl: string | null;
-  externalLabel: string | null;
-};
-
-type ImageryResult = {
-  label: string;
-  role: "tiles" | "link";
-  summary: string;
-  scenes: ImageryScene[];
-  message: string;
-};
 
 type YieldPayload = {
   dataSource: "sentinel-2" | "sample";
@@ -50,7 +31,6 @@ type YieldPayload = {
 };
 
 const COLORS = ["#0071e3", "#8e8e93", "#30a14e", "#bf5af2", "#ff9f0a", "#ff375f"];
-const MAP_LAYERS = ["sentinel-2", "landsat", "naip", "sentinel-1", "maxar-open"];
 
 export function FieldApp() {
   const mapApi = useRef<MapApi | null>(null);
@@ -72,9 +52,7 @@ export function FieldApp() {
   const [yields, setYields] = useState<Record<number, string>>({});
   const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("texas_nass");
   const [progress, setProgress] = useState(0);
-  const [menu, setMenu] = useState<"basemap" | "imagery" | "upload" | null>(null);
-  const [scenes, setScenes] = useState<ImageryScene[]>([]);
-  const [tileTemplate, setTileTemplate] = useState<string | null>(null);
+  const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<YieldPayload | null>(null);
@@ -113,28 +91,6 @@ export function FieldApp() {
     setFlyTo({ lng, lat });
     setFlyToken((token) => token + 1);
     setPlaces([]);
-  }
-
-  async function openLayer(source: string) {
-    setMenu("imagery");
-    setSearchNote("");
-    setScenes([]);
-    const mapBounds = currentBounds(ring, flyTo);
-    const response = await fetch("/api/imagery/search", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...mapBounds, source, cloudPercent, zoom: 13 }),
-    });
-    const body = (await response.json()) as ImageryResult & { error?: string };
-    if (!response.ok) {
-      setSearchNote(body.error ?? "That layer did not load.");
-      setTileTemplate(null);
-      return;
-    }
-    setSearchNote("");
-    setScenes(body.scenes);
-    const firstTiles = body.scenes.find((scene) => scene.tileTemplate);
-    setTileTemplate(firstTiles?.tileTemplate ?? null);
   }
 
   async function estimate() {
@@ -240,7 +196,6 @@ export function FieldApp() {
         basemap={basemap}
         drawing={drawing}
         ring={ring}
-        tileTemplate={tileTemplate}
         flyToken={flyToken}
         flyTo={flyTo}
         fitToken={fitToken}
@@ -317,9 +272,6 @@ export function FieldApp() {
             <button type="button" className="tool" data-tip="Upload an area" aria-label="Upload an area" aria-pressed={menu === "upload"} onClick={() => setMenu((current) => current === "upload" ? null : "upload")}>
               <FileUp className="h-4 w-4" />
             </button>
-            <button type="button" className="tool" data-tip="Imagery" aria-label="Imagery" aria-pressed={menu === "imagery"} onClick={() => setMenu((current) => current === "imagery" ? null : "imagery")}>
-              <Images className="h-4 w-4" />
-            </button>
             {menu === "basemap" ? (
               <div className="popover glass" role="menu" aria-label="Map style">
                 {BASEMAP_OPTIONS.map((option) => (
@@ -346,16 +298,6 @@ export function FieldApp() {
                     if (file) void useFile(file);
                   }}
                 />
-              </div>
-            ) : null}
-            {menu === "imagery" ? (
-              <div className="popover glass" role="menu" aria-label="Imagery">
-                {CATALOGS.filter((catalog) => MAP_LAYERS.includes(catalog.id)).map((catalog) => (
-                  <button key={catalog.id} type="button" className="menu-item" onClick={() => void openLayer(catalog.id)}>{catalog.label}</button>
-                ))}
-                {scenes.map((scene) => (
-                  <button key={scene.id} type="button" className="menu-item" onClick={() => setTileTemplate(scene.tileTemplate)} disabled={!scene.tileTemplate}>{scene.title}</button>
-                ))}
               </div>
             ) : null}
           </div>
@@ -595,14 +537,13 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
   const plotRight = width - right;
   const plotBottom = height - bottom;
   const spanDays = Math.max(seasonDays, 1);
-  const values = curves.flatMap((curve) => curve.grid.map((point) => point.ndvi)).filter((value): value is number => value != null);
-  const yMin = Math.min(0, ...values, 0);
-  const yMax = Math.max(1, ...values, 0.2);
-  const ySpan = yMax - yMin || 1;
+  const yMin = 0;
+  const yMax = 1;
+  const ySpan = yMax - yMin;
   const xOf = (day: number) => left + (day / spanDays) * (plotRight - left);
   const yOf = (ndvi: number) => plotBottom - ((ndvi - yMin) / ySpan) * (plotBottom - top);
   const xTicks = dayTicks(spanDays);
-  const yTicks = decimalTicks(yMin, yMax, ySpan <= 0.6 ? 0.1 : 0.2);
+  const yTicks = ndviChartTicks();
   const lineWidth = 1.75;
   const plotted = curves.flatMap((curve, index) => {
     const points = curve.grid.filter((point) => point.ndvi != null).map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`).join(" ");
@@ -690,13 +631,6 @@ function dayTicks(seasonDays: number): number[] {
   return ticks;
 }
 
-function decimalTicks(min: number, max: number, step: number): number[] {
-  const start = Math.round(Math.floor((min + 1e-9) / step) * step * 10) / 10;
-  const end = Math.round(Math.ceil((max - 1e-9) / step) * step * 10) / 10;
-  const count = Math.max(0, Math.round((end - start) / step));
-  return Array.from({ length: count + 1 }, (_, index) => Math.round((start + index * step) * 10) / 10);
-}
-
 function TargetPlantingNote({ payload }: { payload: YieldPayload }) {
   const year = Number(payload.plantingDate.slice(0, 4));
   const target = payload.plantingDates.find((row) => row.year === year);
@@ -711,19 +645,3 @@ function formatMonthDayYear(iso: string): string {
   return `${month} ${Number(iso.slice(8, 10))}, ${iso.slice(0, 4)}`;
 }
 
-function currentBounds(ring: LngLat[] | null, flyTo: { lng: number; lat: number } | null) {
-  if (ring && ring.length > 2) {
-    const lngs = ring.map((point) => point[0]);
-    const lats = ring.map((point) => point[1]);
-    const pad = 0.02;
-    return {
-      west: Math.min(...lngs) - pad,
-      south: Math.min(...lats) - pad,
-      east: Math.max(...lngs) + pad,
-      north: Math.max(...lats) + pad,
-    };
-  }
-  const lng = flyTo?.lng ?? -97.75;
-  const lat = flyTo?.lat ?? 27.68;
-  return { west: lng - 0.08, south: lat - 0.06, east: lng + 0.08, north: lat + 0.06 };
-}

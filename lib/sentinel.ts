@@ -21,7 +21,7 @@ import {
 import type { Observation } from "@/lib/yield";
 
 const SCALE = 0.0001;
-const MAX_DATES = 10;
+const SCENE_CONCURRENCY = 6;
 const SCENE_TIMEOUT_MS = 25_000;
 
 type SceneCollection = "sentinel-2-c1-l2a" | "sentinel-2-l2a";
@@ -83,8 +83,7 @@ export async function fetchSeasonObservations(
     if (scenes.length === 0) {
       return { observations: [], upstreamError: false, note: null };
     }
-    const chosen = thin(scenes, MAX_DATES);
-    const reads = await pool(chosen, 4, async (scene) => {
+    const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
       try {
         const zonal = await withTimeout(readYieldNdvi(scene, ring, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
         if (!zonal) return null;
@@ -117,7 +116,7 @@ export async function fetchSeasonObservations(
     }
     return {
       observations,
-      upstreamError: observations.length === 0 && failures === chosen.length,
+      upstreamError: observations.length === 0 && failures === scenes.length,
       note: failures > 0 ? `${failures} clear dates could not be read and were skipped.` : null,
     };
   } catch (error) {
@@ -164,7 +163,7 @@ async function detectYear(
     const scenes = await searchPlantingScenes(year, ring);
     searched = true;
     onProgress?.({ year, stage: "planting-search" });
-    const reads = await pool(scenes, 4, async (scene) => {
+    const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
       try {
         const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
         if (!stats?.msavi) return null;
@@ -580,17 +579,6 @@ function overlaps(ring: LngLat[], minX: number, minY: number, maxX: number, maxY
   const xs = ring.map((point) => point[0]);
   const ys = ring.map((point) => point[1]);
   return Math.max(...xs) >= minX && Math.min(...xs) <= maxX && Math.max(...ys) >= minY && Math.min(...ys) <= maxY;
-}
-
-function thin<T>(items: T[], max: number): T[] {
-  if (items.length <= max) return items;
-  const chosen: T[] = [];
-  for (let index = 0; index < max; index += 1) {
-    const at = Math.round((index * (items.length - 1)) / (max - 1));
-    const item = items[at];
-    if (item && !chosen.includes(item)) chosen.push(item);
-  }
-  return chosen;
 }
 
 async function pool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {

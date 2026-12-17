@@ -17,11 +17,8 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --sheet-gap: max(0.75rem, var(--safe-bottom));
   --above-sheet: calc(min(48dvh, 460px) + var(--sheet-gap));
-  --controls-band: 56px;
-}
-
-main:has(.maplibregl-ctrl-attrib.maplibregl-compact-show) {
-  --controls-band: 120px;
+  --map-row: calc(var(--above-sheet) + max(8px, var(--safe-bottom)));
+  --scale-slot: 148px;
 }
 
 html,
@@ -82,8 +79,7 @@ select:focus-visible {
 
 .map-root .maplibregl-ctrl-bottom-left,
 .map-root .maplibregl-ctrl-bottom-right {
-  bottom: calc(var(--above-sheet) + max(8px, var(--safe-bottom)));
-  max-height: var(--controls-band);
+  bottom: var(--map-row);
 }
 
 .map-root .maplibregl-ctrl-bottom-left {
@@ -100,9 +96,14 @@ select:focus-visible {
   font-size: 11px;
 }
 
+.map-root .maplibregl-ctrl-bottom-left .maplibregl-ctrl-scale,
+.map-root .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+  margin: 0;
+}
+
 .map-root .maplibregl-ctrl-attrib.maplibregl-compact-show {
-  max-width: min(340px, calc(100vw - 24px));
-  max-height: calc(var(--controls-band) - 16px);
+  max-width: min(280px, calc(100vw - var(--scale-slot) - 88px - var(--safe-left) - var(--safe-right)));
+  max-height: 88px;
   overflow: auto;
 }
 
@@ -302,12 +303,14 @@ select:focus-visible {
 .map-dock {
   position: absolute;
   z-index: 22;
-  left: max(12px, var(--safe-left));
-  bottom: calc(var(--above-sheet) + var(--controls-band) + 12px);
+  left: calc(max(8px, var(--safe-left)) + var(--scale-slot));
+  bottom: var(--map-row);
   display: flex;
-  width: min(320px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+  width: auto;
+  max-width: calc(100vw - var(--scale-slot) - 72px - var(--safe-left) - var(--safe-right));
   flex-direction: column;
   align-items: flex-start;
+  justify-content: flex-end;
   gap: 8px;
   pointer-events: none;
 }
@@ -555,18 +558,12 @@ th,
 td {
   border-bottom: 1px solid #ececef;
   padding: 4px 6px;
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
-}
-
-th:first-child,
-td:first-child {
-  text-align: left;
 }
 
 th.num,
 td.num {
-  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
@@ -596,13 +593,14 @@ td.num {
   }
 
   .map-dock {
-    left: calc(max(0.75rem, var(--safe-left)) + 52px);
-    bottom: calc(var(--controls-band) + 12px);
-    width: min(300px, calc(100vw - 440px - 0.75rem - max(0.75rem, var(--safe-left)) - 64px));
+    left: calc(max(8px, var(--safe-left)) + var(--scale-slot));
+    bottom: max(8px, var(--safe-bottom));
+    width: auto;
+    max-width: calc(100vw - 440px - 1.5rem - var(--scale-slot) - 80px);
   }
 
   .map-root .maplibregl-ctrl-attrib.maplibregl-compact-show {
-    max-width: min(340px, calc(100vw - 440px - 3rem));
+    max-width: min(280px, calc(100vw - 440px - var(--scale-slot) - 5rem));
   }
 
   .sheet-frame {

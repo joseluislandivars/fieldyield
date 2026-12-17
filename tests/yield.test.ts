@@ -16,6 +16,9 @@ import {
   DRISCOLL_FIELD_MEAN_LBS_PER_ACRE,
   LANDIVAR_2019_MODELED_NDVI,
   NEGATIVE_SLOPE_NOTE,
+  clampModeledNdvi,
+  ndviChartTicks,
+  seasonCurveDegree,
   TEXAS_NASS_LINT_LBS_PER_ACRE,
   TEXAS_NASS_MEAN_LBS_PER_ACRE,
   average,
@@ -264,7 +267,72 @@ describe("polynomial", () => {
     });
   });
 
-  it("refuses a 5th-degree fit when fewer than 6 clear dates exist", () => {
+  it("uses a lower degree for 6 to 9 clear dates and keeps modeled NDVI inside 0 to 1", () => {
+    expect(seasonCurveDegree(5)).toBeNull();
+    expect(seasonCurveDegree(6)).toBe(3);
+    expect(seasonCurveDegree(7)).toBe(3);
+    expect(seasonCurveDegree(8)).toBe(4);
+    expect(seasonCurveDegree(9)).toBe(4);
+    expect(seasonCurveDegree(10)).toBe(5);
+    expect(seasonCurveDegree(14)).toBe(5);
+    expect(ndviChartTicks()).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+    expect(ndviChartTicks().every((tick) => tick >= 0 && tick <= 1)).toBe(true);
+    expect(ndviChartTicks().length).toBeGreaterThanOrEqual(6);
+    expect(ndviChartTicks().length).toBeLessThanOrEqual(10);
+
+    const sparse = [
+      { count: 6, days: [20, 40, 60, 80, 100, 120], values: [0.25, 0.45, 0.7, 0.8, 0.6, 0.35] },
+      { count: 7, days: [15, 35, 55, 75, 95, 115, 135], values: [0.2, 0.4, 0.65, 0.85, 0.7, 0.45, 0.25] },
+      { count: 8, days: [10, 25, 40, 55, 70, 90, 110, 130], values: [0.18, 0.3, 0.5, 0.7, 0.82, 0.75, 0.5, 0.28] },
+      { count: 9, days: [10, 25, 40, 55, 70, 85, 100, 120, 140], values: [0.15, 0.28, 0.45, 0.62, 0.78, 0.8, 0.65, 0.4, 0.22] },
+    ];
+    for (const sample of sparse) {
+      const observations = sample.days.map((day, index) => ({ day, ndvi: sample.values[index] ?? 0 }));
+      const degree = seasonCurveDegree(sample.count);
+      expect(degree).not.toBeNull();
+      const lower = fitPolynomial(observations.map((point) => ({ x: point.day, y: point.ndvi })), degree ?? 3);
+      const higher = fitPolynomial(observations.map((point) => ({ x: point.day, y: point.ndvi })), 5);
+      expect(lower).not.toBeNull();
+      const result = estimateFromObservations({
+        seasonDays: 150,
+        todayDaysAfterPlanting: 150,
+        harvestedYieldsLbsPerAcre: [],
+        seasons: [
+          { year: 2026, kind: "current", observations },
+          { year: 2024, kind: "prior", observations },
+        ],
+      });
+      for (const curve of result.curves) {
+        expect(curve.ok).toBe(true);
+        expect(curve.rAvg).toBeGreaterThanOrEqual(0);
+        expect(curve.rAvg).toBeLessThanOrEqual(1);
+        for (const edge of [0, 150]) {
+          const modeled = curve.grid.find((point) => point.day === edge)?.ndvi ?? null;
+          expect(modeled == null || (modeled >= 0 && modeled <= 1)).toBe(true);
+          const raw = evaluatePolynomial(lower?.coefficients ?? [], edge);
+          expect(modeled).toBe(clampModeledNdvi(raw));
+          if (higher && sample.count < 10) {
+            const blown = evaluatePolynomial(higher.coefficients, edge);
+            if (blown > 1 || blown < 0) expect(modeled).not.toBeCloseTo(blown, 2);
+          }
+        }
+        for (const point of curve.grid) {
+          if (point.ndvi == null) continue;
+          expect(point.ndvi).toBeGreaterThanOrEqual(0);
+          expect(point.ndvi).toBeLessThanOrEqual(1);
+        }
+      }
+      for (const point of result.series) {
+        for (const value of [point.currentNdvi, point.earlierMeanNdvi]) {
+          if (value == null) continue;
+          expect(value).toBeGreaterThanOrEqual(0);
+          expect(value).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
+  it("refuses a curve when fewer than 6 clear dates exist", () => {
     const result = estimateFromObservations({
       seasonDays: 150,
       todayDaysAfterPlanting: 40,
@@ -382,11 +450,12 @@ describe("field average percent", () => {
     expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.earlierMeanNdvi ?? 0) > 0)).toBe(true);
     expect(result.series.filter((point) => point.includedInPercent).every((point) => (point.currentNdvi ?? 0) > 0)).toBe(true);
     const prior = result.curves.find((curve) => curve.year === 2024);
-    const modeled = prior?.grid.map((point) => point.ndvi).filter((value): value is number => value != null) ?? [];
-    const nonnegative = modeled.filter((value) => value >= 0);
-    expect(modeled.some((value) => value < 0)).toBe(true);
-    expect(prior?.rAvg).toBeCloseTo(average(nonnegative) ?? 0, 6);
-    expect(prior?.rAvg ?? 0).toBeGreaterThan(average(modeled) ?? 0);
+    const modeled = prior?.grid ?? [];
+    const kept = modeled.map((point) => point.ndvi).filter((value): value is number => value != null);
+    expect(modeled.find((point) => point.day === 0)?.ndvi).toBeNull();
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.every((value) => value >= 0 && value <= 1)).toBe(true);
+    expect(prior?.rAvg).toBeCloseTo(average(kept) ?? 0, 6);
     expect(result.equation).toBeNull();
   });
 });

@@ -14,6 +14,25 @@
 export const MIN_CLEAR_DATES = 6;
 export const POLY_DEGREE = 5;
 
+/** 6–7 clear dates use degree 3, 8–9 use degree 4, and 10 or more use degree 5. */
+export function seasonCurveDegree(clearDates: number): number | null {
+  if (clearDates < MIN_CLEAR_DATES) return null;
+  if (clearDates <= 7) return 3;
+  if (clearDates <= 9) return 4;
+  return POLY_DEGREE;
+}
+
+/** Cap a modeled NDVI at 1. A value below 0 is left out, the same as a missing step. */
+export function clampModeledNdvi(value: number): number | null {
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value > 1 ? 1 : value;
+}
+
+/** Chart axis for modeled NDVI. Six labels, evenly spaced, inside 0 to 1. */
+export function ndviChartTicks(): number[] {
+  return [0, 0.2, 0.4, 0.6, 0.8, 1];
+}
+
 /**
  * Texas upland cotton lint yield per harvested acre, lbs/acre.
  * USDA NASS annual series. A year outside 2015–2025 uses the stated 2015–2025 mean.
@@ -406,12 +425,13 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
     .sort((a, b) => a.day - b.day);
   const clearDates = observations.length;
   const lastObservationDay = clearDates > 0 ? observations[clearDates - 1].day : null;
-  if (clearDates < MIN_CLEAR_DATES) {
+  const degree = seasonCurveDegree(clearDates);
+  if (degree == null) {
     return {
       year: season.year,
       kind: season.kind,
       ok: false,
-      reason: `${season.year} has ${clearDates} clear dates. A 5th-degree curve needs at least ${MIN_CLEAR_DATES} clear dates, so that season was not used.`,
+      reason: `${season.year} has ${clearDates} clear dates. A curve needs at least ${MIN_CLEAR_DATES} clear dates, so that season was not used.`,
       clearDates,
       r2: null,
       rAvg: null,
@@ -421,14 +441,14 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
   }
   const fit = fitPolynomial(
     observations.map((point) => ({ x: point.day, y: point.ndvi })),
-    POLY_DEGREE,
+    degree,
   );
   if (!fit) {
     return {
       year: season.year,
       kind: season.kind,
       ok: false,
-      reason: `${season.year} has ${clearDates} clear dates, but they did not determine a 5th-degree curve.`,
+      reason: `${season.year} has ${clearDates} clear dates, but they did not determine a curve.`,
       clearDates,
       r2: null,
       rAvg: null,
@@ -436,10 +456,7 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
       grid: grid.map((day) => ({ day, ndvi: null })),
     };
   }
-  const modeled = grid.map((day) => {
-    const ndvi = evaluatePolynomial(fit.coefficients, day);
-    return { day, ndvi: Number.isFinite(ndvi) ? ndvi : null };
-  });
+  const modeled = grid.map((day) => ({ day, ndvi: clampModeledNdvi(evaluatePolynomial(fit.coefficients, day)) }));
   const rAvg = average(
     modeled.map((point) => point.ndvi).filter((value): value is number => value != null && value >= 0),
   );

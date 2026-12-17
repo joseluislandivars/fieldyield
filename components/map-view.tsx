@@ -20,7 +20,6 @@ type Props = {
   basemap: BasemapId;
   drawing: boolean;
   ring: LngLat[] | null;
-  tileTemplate: string | null;
   flyToken: number;
   flyTo: { lng: number; lat: number } | null;
   fitToken: number;
@@ -29,18 +28,17 @@ type Props = {
   onComplete: (ring: LngLat[]) => void;
 };
 
-export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo, fitToken, fitRing, onReady, onComplete }: Props) {
+export function MapView({ basemap, drawing, ring, flyToken, flyTo, fitToken, fitRing, onReady, onComplete }: Props) {
   const holder = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
   const draftRef = useRef<LngLat[]>([]);
   const drawingRef = useRef(drawing);
   const ringRef = useRef(ring);
-  const tilesRef = useRef(tileTemplate);
   const onCompleteRef = useRef(onComplete);
   const onReadyRef = useRef(onReady);
 
   function redraw() {
-    paint(mapRef.current, draftRef.current, ringRef.current, tilesRef.current);
+    paint(mapRef.current, draftRef.current, ringRef.current);
   }
 
   useEffect(() => {
@@ -53,11 +51,6 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
     ringRef.current = ring;
     redraw();
   }, [ring]);
-
-  useEffect(() => {
-    tilesRef.current = tileTemplate;
-    redraw();
-  }, [tileTemplate]);
 
   useEffect(() => {
     onCompleteRef.current = onComplete;
@@ -80,7 +73,17 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
       zoomOut: () => map.zoomOut(),
       fitRing: (next) => fit(map, next),
     });
-    map.on("load", () => paint(map, draftRef.current, ringRef.current, tilesRef.current));
+    const collapseOnce = () => {
+      if (!collapseAttribution(map)) return;
+      map.off("idle", collapseOnce);
+      map.off("sourcedata", collapseOnce);
+    };
+    map.on("load", () => {
+      collapseOnce();
+      paint(map, draftRef.current, ringRef.current);
+    });
+    map.on("idle", collapseOnce);
+    map.on("sourcedata", collapseOnce);
     map.on("click", (event: MapMouseEvent) => {
       if (!drawingRef.current) return;
       const point: LngLat = [event.lngLat.lng, event.lngLat.lat];
@@ -91,12 +94,12 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
         draftRef.current = [];
         drawingRef.current = false;
         ringRef.current = closed;
-        paint(map, [], closed, tilesRef.current);
+        paint(map, [], closed);
         onCompleteRef.current(closed);
         return;
       }
       draftRef.current = [...draft, point];
-      paint(map, draftRef.current, ringRef.current, tilesRef.current);
+      paint(map, draftRef.current, ringRef.current);
     });
     map.on("dblclick", (event: MapMouseEvent) => {
       if (!drawingRef.current) return;
@@ -108,7 +111,7 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
         draftRef.current = [];
         drawingRef.current = false;
         ringRef.current = closed;
-        paint(map, [], closed, tilesRef.current);
+        paint(map, [], closed);
         onCompleteRef.current(closed);
       }
     });
@@ -123,7 +126,7 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
     const map = mapRef.current;
     if (!map) return;
     map.setStyle(BASEMAPS[basemap]);
-    map.once("style.load", () => paint(map, draftRef.current, ringRef.current, tilesRef.current));
+    map.once("style.load", () => paint(map, draftRef.current, ringRef.current));
   }, [basemap]);
 
   useEffect(() => {
@@ -145,10 +148,17 @@ export function MapView({ basemap, drawing, ring, tileTemplate, flyToken, flyTo,
   );
 }
 
-function paint(map: Map | null, draft: LngLat[], ring: LngLat[] | null, tileTemplate: string | null) {
+function collapseAttribution(map: Map): boolean {
+  const attrib = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+  if (!attrib?.classList.contains("maplibregl-compact")) return false;
+  attrib.classList.remove("maplibregl-compact-show");
+  return true;
+}
+
+function paint(map: Map | null, draft: LngLat[], ring: LngLat[] | null) {
   if (!map) return;
   if (!map.isStyleLoaded()) {
-    map.once("idle", () => paint(map, draft, ring, tileTemplate));
+    map.once("idle", () => paint(map, draft, ring));
     return;
   }
   const line = draft.length > 1 ? draft : ring && ring.length > 1 ? ring : [];
@@ -195,12 +205,6 @@ function paint(map: Map | null, draft: LngLat[], ring: LngLat[] | null, tileTemp
       "circle-stroke-width": 2,
     },
   });
-  if (map.getLayer("scene")) map.removeLayer("scene");
-  if (map.getSource("scene")) map.removeSource("scene");
-  if (tileTemplate) {
-    map.addSource("scene", { type: "raster", tiles: [tileTemplate], tileSize: 256 });
-    map.addLayer({ id: "scene", type: "raster", source: "scene", paint: { "raster-opacity": 0.92 } }, "field-fill");
-  }
 }
 
 function setGeo(map: Map, id: string, data: GeoJSON.Feature | GeoJSON.FeatureCollection) {

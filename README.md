@@ -2,7 +2,7 @@
 
 FieldYield estimates cotton **lint yield in lbs/acre** (pounds of lint per acre) for a field you draw on a map. The yield is an **estimate only**. The method is from **Dr. Juan A. Landivar**.
 
-The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates, switch basemaps, and open imagery on the map. Sentinel-2, Landsat, NAIP, Sentinel-1, and Maxar Open Data can draw tiles.
+The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates and switch basemaps.
 
 ## Run it
 
@@ -39,15 +39,15 @@ If the satellite service fails, the page says the numbers are **sample data**.
 
 For the drawn field, FieldYield reads Sentinel-2 Level-2A. When the read-only Copernicus Data Space S3 keys are set on the server, it lists scenes from the Copernicus catalog and reads the red and near-infrared pixels from that archive. Processing baseline 04.00 and newer applies the −0.1 reflectance offset once. Until both keys are set, it keeps using Element 84 Earth Search: Collection 1, and the older public COGs when Collection 1 has no clear date, without applying −0.1 a second time.
 
-NDVI is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
+NDVI is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped. Every remaining clear date is used. Same-day tiles keep the scene with the lowest cloud cover.
 
 That is done for this season, from the planting date you enter, and for the earlier years you list. Each other year first gets its own planting date: Sentinel-2 scenes from day-of-year 40 through 175, without the yield cloud limit, keeping the newest processing baseline when a date was reprocessed. The field is pulled in 18 meters. Pixels must be vegetation or bare soil, at least 70 percent of the buffered field, and the field median MSAVI2 has to rise 0.05 after the spring minimum. The planting date is that crossing minus 40 days. Left blank, the years are the current season and the **five earlier seasons**.
 
-Each season with at least **6 clear dates** gets a 5th-degree curve: intercept + day + day² + day³ + day⁴ + day⁵, with day in days after planting. The page shows the fit R² and the clear-date count. A season with fewer than 6 clear dates is named and left out. A 5th-degree curve is not invented for it.
+Each season with at least **6 clear dates** gets a polynomial curve, with day in days after planting. Six or seven clear dates use degree 3, eight or nine use degree 4, and ten or more use degree 5. The page shows the fit R² and the clear-date count. A season with fewer than 6 clear dates is named and left out. Modeled NDVI on the 5-day grid is capped at 1, and a step below 0 is left out, so the season average, the 5-day comparison, and the chart stay inside 0 to 1.
 
 The curve is then read every **5 days** from day 0 through the season length (150 days unless you change it).
 
-**Season average NDVI (R Avg)** is the average of that season's modeled NDVI on those 5-day steps, leaving out a step whose modeled NDVI is negative. It is not a ratio, and it is not something you type. In Dr. Landivar's 2019 example, modeled NDVI from day 0 through day 140 every 5 days averages to the printed **0.4813** (the two-decimal values average to 0.48138, which matches 0.4813 within 0.0001). That 0.4813 sits beside a harvested yield of 1,380 lbs/acre in the comparison example.
+**Season average NDVI (R Avg)** is the average of that season's modeled NDVI on those 5-day steps, leaving out a step whose modeled NDVI is below 0 and capping a step above 1 at 1. It is not a ratio, and it is not something you type. In Dr. Landivar's 2019 example, modeled NDVI from day 0 through day 140 every 5 days averages to the printed **0.4813** (the two-decimal values average to 0.48138, which matches 0.4813 within 0.0001). That 0.4813 sits beside a harvested yield of 1,380 lbs/acre in the comparison example.
 
 **Predicted lint yield (lbs/acre)** is fit on every run from the earlier seasons that have a curve. Each earlier season uses the yield you typed, or the selected default when that year is blank. Two or more seasons always fit a line, Yield = b × R Avg + c. The reported yield is never below 0. The fit summary stays one line, such as “Fit from 4 earlier seasons (Texas NASS defaults).” When the slope b is negative, the page adds one line: “Historical yields don't increase with this field's NDVI—enter actual field yields for a better fit.” Fewer than two seasons, or a fit that does not resolve, leaves the yield unavailable. There is no hardcoded yield equation.
 
