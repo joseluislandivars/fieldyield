@@ -47,7 +47,7 @@ Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share
 
 - **Dr. Juan A. Landivar** developed the yield estimation method.
 - **Dr. Pankaj Pal** contributed to FieldYield.
-- The map follows [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery) by Jose Luis Landivar Scott.
+- The map follows [Nadir](https://github.com/joseluislandivars/nadir) by Jose Luis Landivar Scott.
 
 Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basemaps come from Esri, EOX Sentinel-2 cloudless, and OpenFreeMap.
 
