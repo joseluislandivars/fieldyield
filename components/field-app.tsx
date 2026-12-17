@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { CATALOGS } from "@/lib/catalog";
-import { effectivePlantingDate, isIsoDate, parseIncludedYears, pastYieldYears } from "@/lib/dates";
+import { effectivePlantingDate, isIsoDate, parseIncludedYears, pastYieldYears, type PlantingSource, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
@@ -46,6 +46,7 @@ type YieldPayload = {
   dataSource: "sentinel-2" | "sample";
   sampleReason: string | null;
   plantingDate: string;
+  plantingDates: YearPlanting[];
   seasonDays: number;
   cloudPercent: number;
   areaAcres: number;
@@ -72,7 +73,6 @@ export function FieldApp() {
   const [plantingDate, setPlantingDate] = useState(defaultPlanting);
   const [lastValidPlantingDate, setLastValidPlantingDate] = useState(defaultPlanting);
   const [seasonDays, setSeasonDays] = useState("150");
-  const [harvestDate, setHarvestDate] = useState("");
   const [includedYears, setIncludedYears] = useState("");
   const [cloudPercent, setCloudPercent] = useState(25);
   const [yields, setYields] = useState<Record<number, string>>({});
@@ -166,7 +166,6 @@ export function FieldApp() {
           polygon: { type: "Polygon", coordinates: [ring] },
           plantingDate,
           seasonDays: Number(seasonDays),
-          harvestDate: harvestDate || null,
           cloudPercent,
           includedYears,
           yields: years.map((year) => ({
@@ -371,7 +370,7 @@ export function FieldApp() {
             }}
           />
         </label>
-        <p className="help">Day 0 is the planting date. Every year uses this month and day. February 29 uses February 28 in years without that day.</p>
+        <p className="help">Day 0 is this date, and only for the year you enter. Each other included year gets a planting date from Sentinel-2 MSAVI2. If that estimate cannot be made, that year uses this month and day. February 29 uses February 28 in a year without that day.</p>
         <label className="field">
           Years to include
           <input value={includedYears} placeholder="2020, 2022, 2024, 2026" onChange={(event) => setIncludedYears(event.target.value)} />
@@ -381,17 +380,12 @@ export function FieldApp() {
           Season length (days)
           <input inputMode="numeric" value={seasonDays} onChange={(event) => setSeasonDays(event.target.value)} />
         </label>
-        <p className="help">150 days is a rough Texas cotton season, not a required length.</p>
-        <label className="field">
-          Harvest date, optional
-          <input type="date" value={harvestDate} onChange={(event) => setHarvestDate(event.target.value)} />
-        </label>
-        <p className="help">If you set a harvest date, it replaces the season length. The season then runs from planting to harvest, in days.</p>
+        <p className="help">150 days is a rough Texas cotton season, not a required length. Each included year runs from its own planting date through this many days.</p>
         <label className="field">
           Cloud cover limit ({formatCloudPercent(cloudPercent)})
           <input type="range" min={0} max={100} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
         </label>
-        <p className="help">Satellite dates cloudier than this percent are dropped. NDVI is a unitless index.</p>
+        <p className="help">Yield dates cloudier than this percent are dropped. Planting-date estimates use a wider scene list, then keep vegetation and bare-soil pixels. NDVI is a unitless index.</p>
         <h2>Past harvested yields, optional</h2>
         <p className="help">Leave these blank if you do not know the harvest. The percent above or below the field average still shows, using only the years that are included. You never type the season average NDVI.</p>
         {years.map((year) => (
@@ -408,7 +402,7 @@ export function FieldApp() {
         <button type="button" className="primary" onClick={() => void estimate()} disabled={busy}>
           {busy ? "Reading satellite dates…" : "Estimate lint yield"}
         </button>
-        {busy ? <p className="help">This reads Sentinel-2 for the included years. It can take a minute. The answer will be in lbs/acre.</p> : null}
+        {busy ? <p className="help">This reads Sentinel-2 to estimate planting dates and lint yield for the included years. It can take a minute. The answer will be in lbs/acre.</p> : null}
         {error ? <p className="banner">{error}</p> : null}
         {result ? <Results payload={result} /> : (
           <div className="stat">
@@ -471,7 +465,7 @@ function Results({ payload }: { payload: YieldPayload }) {
         </p>
       ) : null}
       <p className="note">
-        Cloud cover limit {formatCloudPercent(payload.cloudPercent)}. Outline area {formatAcres(payload.areaAcres)}. Planting date {payload.plantingDate}.
+        Cloud cover limit {formatCloudPercent(payload.cloudPercent)}. Outline area {formatAcres(payload.areaAcres)}. Entered planting date {payload.plantingDate}. Season length {formatDays(payload.seasonDays)}.
       </p>
       {payload.fetchNotes.map((note) => <p key={note} className="note">{note}</p>)}
       <h2>Modeled NDVI by season</h2>
@@ -479,7 +473,11 @@ function Results({ payload }: { payload: YieldPayload }) {
       <ul>
         {estimate.curves.map((curve) => (
           <li key={curve.year}>
-            <SeasonLine curve={curve} />
+            <SeasonLine
+              curve={curve}
+              planting={payload.plantingDates.find((planting) => planting.year === curve.year)}
+              span={payload.seasonSpans.find((span) => span.year === curve.year)}
+            />
           </li>
         ))}
       </ul>
@@ -513,13 +511,29 @@ function Results({ payload }: { payload: YieldPayload }) {
   );
 }
 
-function SeasonLine({ curve }: { curve: SeasonCurve }) {
-  if (!curve.ok || curve.rAvg == null || curve.r2 == null) return <span>{curve.reason}</span>;
+function SeasonLine({
+  curve,
+  planting,
+  span,
+}: {
+  curve: SeasonCurve;
+  planting?: YearPlanting;
+  span?: { start: string; end: string };
+}) {
+  const plantingText = planting ? ` Planting date ${planting.date} (${plantingSourceLabel(planting.source)}).` : "";
+  const spanText = span ? ` Season ${span.start} through ${span.end}.` : "";
+  if (!curve.ok || curve.rAvg == null || curve.r2 == null) return <span>{curve.reason}{plantingText}{spanText}</span>;
   return (
     <span>
-      {curve.year} {curve.kind === "current" ? "(this season)" : "(earlier season)"}: {formatClearDates(curve.clearDates)}, fit {formatFitR2(curve.r2)}, season average NDVI {formatNdvi(curve.rAvg)}.
+      {curve.year} {curve.kind === "current" ? "(this season)" : "(earlier season)"}: {formatClearDates(curve.clearDates)}, fit {formatFitR2(curve.r2)}, season average NDVI {formatNdvi(curve.rAvg)}.{plantingText}{spanText}
     </span>
   );
+}
+
+function plantingSourceLabel(source: PlantingSource): string {
+  if (source === "entered") return "Entered";
+  if (source === "estimated") return "Estimated (MSAVI2)";
+  return "Fallback";
 }
 
 function YieldComparison({

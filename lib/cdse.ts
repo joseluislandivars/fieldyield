@@ -4,6 +4,7 @@ import { addDays, type SeasonWindow } from "@/lib/dates";
 import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { CDSE_S3_BUCKET, CDSE_S3_ENDPOINT, CDSE_STAC_SEARCH } from "@/lib/hosts";
 import { buildCroppedCodestream, readJp2Index, tilesForWindow, walkTileParts, type TilePart } from "@/lib/jp2";
+import { keepNewestBaseline, medianMsavi, sceneGeneration, type SceneStats } from "@/lib/planting";
 
 const SCALE = 0.0001;
 const HEADER_BYTES = 262_144;
@@ -28,6 +29,8 @@ export type CdseScene = {
   nir: string;
   offset: number;
   grid: SceneGrid;
+  scl?: string;
+  sclGrid?: SceneGrid;
 };
 
 /** Both read-only eodata keys have to be set. One key, or a blank value, stays on Earth Search. */
@@ -53,7 +56,7 @@ export function eodataObjectKey(href: string): string | null {
   if (!href.startsWith("s3://eodata/")) return null;
   const key = href.slice("s3://eodata/".length).split("?")[0] ?? "";
   if (key.length === 0 || key.length > 700 || key.split("/").includes("..")) return null;
-  if (!/^Sentinel-2\/MSI\/L2A(?:_N\d{4})?\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9._/-]+_B(?:04|08)_10m\.jp2$/.test(key)) return null;
+  if (!/^Sentinel-2\/MSI\/L2A(?:_N\d{4})?\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9._/-]+_(?:B(?:04|08)_10m|SCL_20m)\.jp2$/.test(key)) return null;
   return key;
 }
 
@@ -84,10 +87,67 @@ export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], clo
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** Planting-date search. Cloud cap is permissive; pixels are masked later. Newest baseline wins a repeated date. */
+export async function searchCdsePlantingScenes(span: { start: string; end: string }, ring: LngLat[], cloudPercent: number): Promise<CdseScene[]> {
+  const body = {
+    collections: ["sentinel-2-l2a"],
+    intersects: { type: "Polygon", coordinates: [ring] },
+    datetime: `${span.start}T00:00:00Z/${span.end}T23:59:59Z`,
+    query: { "eo:cloud_cover": { lte: cloudPercent } },
+    limit: 100,
+  };
+  const features = await stacPages(body);
+  const candidates: Array<CdseScene & { baseline: number; processed: string }> = [];
+  for (const feature of features) {
+    const date = feature.properties?.datetime?.slice(0, 10) ?? "";
+    const cloud = feature.properties?.["eo:cloud_cover"];
+    const red = feature.assets?.B04_10m;
+    const nir = feature.assets?.B08_10m;
+    const scl = feature.assets?.SCL_20m ?? feature.assets?.SCL;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cloudPercent) continue;
+    if (!red?.href || !nir?.href || !scl?.href) continue;
+    if (!eodataObjectKey(red.href) || !eodataObjectKey(nir.href) || !eodataObjectKey(scl.href)) continue;
+    const grid = gridOf(red);
+    const nirGrid = gridOf(nir);
+    const sclGrid = gridOf(scl);
+    if (!grid || !nirGrid || !sclGrid || !sameGrid(grid, nirGrid)) continue;
+    const id = feature.id ?? "";
+    const generation = sceneGeneration(id, feature.properties?.["s2:processing_baseline"]);
+    candidates.push({
+      date,
+      cloud,
+      red: red.href,
+      nir: nir.href,
+      scl: scl.href,
+      offset: cdseReflectanceOffset(id, rasterOffset(red)),
+      grid,
+      sclGrid,
+      baseline: generation.baseline,
+      processed: generation.processed,
+    });
+  }
+  return keepNewestBaseline(candidates).map((scene) => ({
+    date: scene.date,
+    cloud: scene.cloud,
+    red: scene.red,
+    nir: scene.nir,
+    scl: scene.scl,
+    offset: scene.offset,
+    grid: scene.grid,
+    sclGrid: scene.sclGrid,
+  }));
+}
+
 export async function readCdseWindow(
   scene: CdseScene,
   ring: LngLat[],
 ): Promise<{ mean: number; pixels: number } | null> {
+  const stats = await readCdseSceneStats(scene, ring, null);
+  return stats?.ndvi ?? null;
+}
+
+/** One red and near-infrared read. NDVI uses the field outline. MSAVI2 uses the inward buffer when SCL is present. */
+export async function readCdseSceneStats(scene: CdseScene, ring: LngLat[], buffer: LngLat[] | null): Promise<SceneStats | null> {
   const keys = credentials();
   if (!keys) {
     throw new UserError("Copernicus pixel reads need the read-only S3 keys CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY.");
@@ -105,14 +165,20 @@ export async function readCdseWindow(
     const window = pixelWindow(scene.grid, projected);
     if (!window) return null;
     try {
-      const [red, nir] = await Promise.all([
+      const sclWindow = scene.scl && scene.sclGrid && buffer ? pixelWindow(scene.sclGrid, projectRing(buffer, scene.sclGrid.epsg)) : null;
+      const [red, nir, scl] = await Promise.all([
         readBand(client, scene.red, window),
         readBand(client, scene.nir, window),
+        scene.scl && sclWindow ? readBand(client, scene.scl, sclWindow) : Promise.resolve(null),
       ]);
       if (!red || !nir || red.width !== nir.width || red.height !== nir.height || red.originCol !== nir.originCol || red.originRow !== nir.originRow) {
         return null;
       }
-      return meanNdvi(red, nir, scene.grid, projected, window, scene.offset);
+      const ndvi = meanNdvi(red, nir, scene.grid, projected, window, scene.offset);
+      const msavi = buffer && scl && scene.sclGrid
+        ? msaviOnGrid(red, nir, scl, scene.grid, scene.sclGrid, projectRing(buffer, scene.grid.epsg), window, scene.offset)
+        : null;
+      return { ndvi, msavi };
     } catch (error) {
       throw asReadError(error);
     }
@@ -233,9 +299,11 @@ async function decodeUint16(codestream: Uint8Array, width: number, height: numbe
       return null;
     }
     const info = decoder.getFrameInfo();
-    if (info.width !== width || info.height !== height || info.componentCount !== 1 || info.bitsPerSample !== 16) return null;
+    if (info.width !== width || info.height !== height || info.componentCount !== 1) return null;
+    if (info.bitsPerSample !== 16 && info.bitsPerSample !== 8) return null;
     const bytes = decoder.getDecodedBuffer();
     const count = width * height;
+    if (info.bitsPerSample === 8 && bytes.length >= count && bytes.length < count * 2) return bytes.subarray(0, count);
     if (bytes.length < count * 2) return null;
     const samples = info.isSigned ? new Int16Array(count) : new Uint16Array(count);
     for (let index = 0; index < count; index += 1) {
@@ -299,6 +367,48 @@ function meanNdvi(
   return { mean: sum / pixels, pixels };
 }
 
+function msaviOnGrid(
+  redBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number },
+  nirBand: { samples: ArrayLike<number> },
+  sclBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number },
+  grid: SceneGrid,
+  sclGrid: SceneGrid,
+  projectedBuffer: LngLat[],
+  window: PixelWindow,
+  offset: number,
+): { median: number; validFraction: number } | null {
+  const nativeW = window.right - window.left;
+  const nativeH = window.bottom - window.top;
+  const scale = Math.min(1, 48 / Math.max(nativeW, nativeH));
+  const outW = Math.max(1, Math.round(nativeW * scale));
+  const outH = Math.max(1, Math.round(nativeH * scale));
+  const red: number[] = [];
+  const nir: number[] = [];
+  const scl: number[] = [];
+  for (let row = 0; row < outH; row += 1) {
+    for (let col = 0; col < outW; col += 1) {
+      const srcCol = window.left + ((col + 0.5) / outW) * nativeW;
+      const srcRow = window.top + ((row + 0.5) / outH) * nativeH;
+      const x = grid.minX + (srcCol / grid.width) * (grid.maxX - grid.minX);
+      const y = grid.maxY - (srcRow / grid.height) * (grid.maxY - grid.minY);
+      if (!pointInRing(x, y, projectedBuffer)) continue;
+      red.push(nearest(redBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow));
+      nir.push(nearest(nirBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow));
+      const sclCol = ((x - sclGrid.minX) / (sclGrid.maxX - sclGrid.minX)) * sclGrid.width;
+      const sclRow = ((sclGrid.maxY - y) / (sclGrid.maxY - sclGrid.minY)) * sclGrid.height;
+      scl.push(nearest(sclBand.samples, sclBand.width, sclBand.height, sclCol - sclBand.originCol, sclRow - sclBand.originRow));
+    }
+  }
+  return medianMsavi(red, nir, scl, offset);
+}
+
+function nearest(samples: ArrayLike<number>, width: number, height: number, x: number, y: number): number {
+  const col = Math.round(x - 0.5);
+  const row = Math.round(y - 0.5);
+  if (col < 0 || row < 0 || col >= width || row >= height) return 0;
+  return Number(samples[row * width + col]);
+}
+
 function bilinear(samples: ArrayLike<number>, width: number, height: number, x: number, y: number): number {
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
@@ -337,8 +447,8 @@ type StacAsset = {
 
 type StacFeature = {
   id?: string;
-  properties?: { datetime?: string; "eo:cloud_cover"?: number };
-  assets?: { B04_10m?: StacAsset; B08_10m?: StacAsset };
+  properties?: { datetime?: string; "eo:cloud_cover"?: number; "s2:processing_baseline"?: number | string };
+  assets?: { B04_10m?: StacAsset; B08_10m?: StacAsset; SCL_20m?: StacAsset; SCL?: StacAsset };
 };
 
 async function stacPages(body: unknown): Promise<StacFeature[]> {

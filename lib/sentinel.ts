@@ -1,9 +1,23 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
-import { cdseConfigured, readCdseWindow, searchCdseScenes, type SceneGrid } from "@/lib/cdse";
-import { addDays, daysBetween, type SeasonWindow } from "@/lib/dates";
+import { cdseConfigured, readCdseSceneStats, readCdseWindow, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
+import { addDays, daysBetween, type SeasonWindow, type YearPlanting } from "@/lib/dates";
 import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
+import {
+  detectPlantingDate,
+  FIELD_BUFFER_METERS,
+  insetPolygon,
+  keepNewestBaseline,
+  medianMsavi,
+  plantingForYear,
+  plantingSearchWindow,
+  PLANTING_CLOUD_CAP,
+  sceneGeneration,
+  type MsaviSample,
+  type SceneCache,
+  type SceneStats,
+} from "@/lib/planting";
 import type { Observation } from "@/lib/yield";
 
 const SCALE = 0.0001;
@@ -21,6 +35,19 @@ type Scene = {
   offset: number;
   /** Set when the scene is a Copernicus JP2. Earth Search scenes leave this empty. */
   grid?: SceneGrid;
+};
+
+type PlantingScene = {
+  date: string;
+  cloud: number;
+  red: string;
+  nir: string;
+  scl?: string;
+  offset: number;
+  grid?: SceneGrid;
+  sclGrid?: SceneGrid;
+  baseline: number;
+  processed: string;
 };
 
 /**
@@ -45,6 +72,7 @@ export async function fetchSeasonObservations(
   window: SeasonWindow,
   ring: LngLat[],
   cloudPercent: number,
+  cache?: SceneCache,
 ): Promise<SeasonFetch> {
   const useCdse = cdseConfigured();
   try {
@@ -55,10 +83,7 @@ export async function fetchSeasonObservations(
     const chosen = thin(scenes, MAX_DATES);
     const reads = await pool(chosen, 4, async (scene) => {
       try {
-        const zonal = await withTimeout(
-          scene.grid ? readCdseWindow({ ...scene, grid: scene.grid }, ring) : zonalMeanNdvi(scene.red, scene.nir, ring, scene.offset),
-          scene.grid ? 45_000 : SCENE_TIMEOUT_MS,
-        );
+        const zonal = await withTimeout(readYieldNdvi(scene, ring, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
         if (!zonal) return null;
         const day = daysBetween(window.start, scene.date);
         if (day < 0 || day > daysBetween(window.start, window.end)) return null;
@@ -96,6 +121,181 @@ export async function fetchSeasonObservations(
     if (error instanceof UserError) throw error;
     return { observations: [], upstreamError: true, note: "The satellite catalog did not respond." };
   }
+}
+
+export async function resolvePlantingDates(years: number[], enteredDate: string, ring: LngLat[], cache: SceneCache): Promise<YearPlanting[]> {
+  const buffer = insetPolygon(ring, FIELD_BUFFER_METERS) ?? ring;
+  const enteredYear = Number(enteredDate.slice(0, 4));
+  const plantings: YearPlanting[] = [];
+  for (const year of years) {
+    if (year === enteredYear) {
+      plantings.push({ year, date: enteredDate, source: "entered" });
+      continue;
+    }
+    try {
+      plantings.push(plantingForYear(year, enteredDate, await detectYear(year, ring, buffer, cache)));
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      plantings.push(plantingForYear(year, enteredDate, null));
+    }
+  }
+  return plantings;
+}
+
+async function detectYear(year: number, ring: LngLat[], buffer: LngLat[], cache: SceneCache): Promise<string | null> {
+  const scenes = await searchPlantingScenes(year, ring);
+  const reads = await pool(scenes, 4, async (scene) => {
+    try {
+      const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
+      if (!stats?.msavi) return null;
+      return { date: scene.date, msavi2: stats.msavi.median };
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      return null;
+    }
+  });
+  const samples = reads.filter((row): row is MsaviSample => row != null);
+  return detectPlantingDate(year, samples);
+}
+
+async function searchPlantingScenes(year: number, ring: LngLat[]): Promise<PlantingScene[]> {
+  const span = plantingSearchWindow(year);
+  if (!span) return [];
+  if (cdseConfigured()) {
+    const scenes = await searchCdsePlantingScenes(span, ring, PLANTING_CLOUD_CAP);
+    return scenes.map((scene) => ({ ...scene, baseline: 0, processed: "" }));
+  }
+  const [collection1, legacy] = await Promise.all([
+    searchEarthPlanting("sentinel-2-c1-l2a", span, ring).catch(() => null),
+    searchEarthPlanting("sentinel-2-l2a", span, ring).catch(() => null),
+  ]);
+  if (!collection1 && !legacy) throw new Error("stac");
+  return keepNewestBaseline([...(legacy ?? []), ...(collection1 ?? [])]);
+}
+
+async function searchEarthPlanting(
+  collection: SceneCollection,
+  span: { start: string; end: string },
+  ring: LngLat[],
+): Promise<PlantingScene[]> {
+  const body = {
+    collections: [collection],
+    intersects: { type: "Polygon", coordinates: [ring] },
+    datetime: `${span.start}T00:00:00Z/${span.end}T23:59:59Z`,
+    query: { "eo:cloud_cover": { lte: PLANTING_CLOUD_CAP } },
+    limit: 100,
+    fields: {
+      include: [
+        "id",
+        "properties.datetime",
+        "properties.eo:cloud_cover",
+        "properties.s2:processing_baseline",
+        "assets.red.href",
+        "assets.nir.href",
+        "assets.scl.href",
+        "assets.red.raster:bands",
+      ],
+    },
+  };
+  const features = await earthPages(body);
+  const scenes: PlantingScene[] = [];
+  for (const feature of features) {
+    const date = feature.properties?.datetime?.slice(0, 10) ?? "";
+    const cloud = feature.properties?.["eo:cloud_cover"];
+    const red = feature.assets?.red?.href;
+    const nir = feature.assets?.nir?.href;
+    const scl = feature.assets?.scl?.href;
+    const stacOffset = feature.assets?.red?.["raster:bands"]?.[0]?.offset;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > PLANTING_CLOUD_CAP) continue;
+    if (!red || !nir || !scl || !isCogHref(red) || !isCogHref(nir) || !isCogHref(scl)) continue;
+    const generation = sceneGeneration(feature.id ?? "", feature.properties?.["s2:processing_baseline"]);
+    scenes.push({
+      date,
+      cloud,
+      red,
+      nir,
+      scl,
+      offset: reflectanceOffset(collection, typeof stacOffset === "number" ? stacOffset : null),
+      baseline: generation.baseline,
+      processed: generation.processed,
+    });
+  }
+  return scenes;
+}
+
+type EarthFeature = {
+  id?: string;
+  properties?: { datetime?: string; "eo:cloud_cover"?: number; "s2:processing_baseline"?: number | string };
+  assets?: {
+    red?: { href?: string; "raster:bands"?: { offset?: number }[] };
+    nir?: { href?: string };
+    scl?: { href?: string };
+  };
+};
+
+async function earthPages(body: unknown): Promise<EarthFeature[]> {
+  const features: EarthFeature[] = [];
+  let url: string | null = EARTH_SEARCH_SEARCH;
+  let payload: string | null = JSON.stringify(body);
+  for (let page = 0; page < 4 && url; page += 1) {
+    if (!isEarthSearch(url)) throw new Error("stac");
+    const response = await fetch(url, {
+      method: payload ? "POST" : "GET",
+      headers: payload ? { "content-type": "application/json", accept: "application/geo+json" } : { accept: "application/geo+json" },
+      body: payload ?? undefined,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error("stac");
+    const parsed = (await response.json()) as { features?: EarthFeature[]; links?: { rel?: string; href?: string }[] };
+    features.push(...(parsed.features ?? []));
+    const next = parsed.links?.find((link) => link.rel === "next" && link.href && isEarthSearch(link.href))?.href ?? null;
+    url = next;
+    payload = null;
+    if ((parsed.features?.length ?? 0) < 100) break;
+  }
+  return features;
+}
+
+function isEarthSearch(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "earth-search.aws.element84.com" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+async function readPlantingStats(scene: PlantingScene, ring: LngLat[], buffer: LngLat[], cache: SceneCache): Promise<SceneStats | null> {
+  return cachedStats(scene.red, cache, () => (
+    scene.grid
+      ? readCdseSceneStats(scene as CdseScene, ring, buffer)
+      : readEarthStats(scene.red, scene.nir, scene.scl ?? null, ring, buffer, scene.offset)
+  ));
+}
+
+async function readYieldNdvi(scene: Scene, ring: LngLat[], cache?: SceneCache): Promise<{ mean: number; pixels: number } | null> {
+  const stats = await cachedStats(scene.red, cache, () => {
+    const load = scene.grid
+      ? readCdseWindow({ ...scene, grid: scene.grid }, ring)
+      : zonalMeanNdvi(scene.red, scene.nir, ring, scene.offset);
+    return load.then((ndvi) => ({ ndvi, msavi: null }));
+  });
+  return stats?.ndvi ?? null;
+}
+
+async function cachedStats(key: string, cache: SceneCache | undefined, load: () => Promise<SceneStats | null>): Promise<SceneStats | null> {
+  if (!cache) return load();
+  const existing = cache.get(key);
+  if (existing) return existing;
+  const pending = load().then(
+    (value) => value,
+    (error: unknown) => {
+      cache.delete(key);
+      throw error;
+    },
+  );
+  cache.set(key, pending);
+  return pending;
 }
 
 async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number, useCdse: boolean): Promise<Scene[]> {
@@ -179,7 +379,20 @@ async function zonalMeanNdvi(
   ring: LngLat[],
   offset: number,
 ): Promise<{ mean: number; pixels: number } | null> {
+  const stats = await readEarthStats(redHref, nirHref, null, ring, null, offset);
+  return stats?.ndvi ?? null;
+}
+
+async function readEarthStats(
+  redHref: string,
+  nirHref: string,
+  sclHref: string | null,
+  ring: LngLat[],
+  buffer: LngLat[] | null,
+  offset: number,
+): Promise<SceneStats | null> {
   if (!isCogHref(redHref) || !isCogHref(nirHref)) return null;
+  if (sclHref && !isCogHref(sclHref)) return null;
   const [redImage, nirImage] = await Promise.all([openImage(redHref), openImage(nirHref)]);
   const width = redImage.getWidth();
   const height = redImage.getHeight();
@@ -204,13 +417,66 @@ async function zonalMeanNdvi(
     readWindow(redImage, left, top, right, bottom, outW, outH),
     readWindow(nirImage, left, top, right, bottom, outW, outH),
   ]);
+  const projectedBuffer = buffer ? projectRing(buffer, epsg) : null;
+  let sclSamples: ArrayLike<number> | null = null;
+  let sclFrame: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number } | null = null;
+  if (sclHref && projectedBuffer) {
+    const sclImage = await openImage(sclHref);
+    const sclBox = sclImage.getBoundingBox();
+    const sclWidth = sclImage.getWidth();
+    const sclHeight = sclImage.getHeight();
+    const sclCols = projectedBuffer.map((point) => ((point[0] - sclBox[0]) / (sclBox[2] - sclBox[0])) * sclWidth);
+    const sclRows = projectedBuffer.map((point) => ((sclBox[3] - point[1]) / (sclBox[3] - sclBox[1])) * sclHeight);
+    const sclLeft = clamp(Math.floor(Math.min(...sclCols)), 0, sclWidth - 1);
+    const sclRight = clamp(Math.ceil(Math.max(...sclCols)), sclLeft + 1, sclWidth);
+    const sclTop = clamp(Math.floor(Math.min(...sclRows)), 0, sclHeight - 1);
+    const sclBottom = clamp(Math.ceil(Math.max(...sclRows)), sclTop + 1, sclHeight);
+    const sclNativeW = sclRight - sclLeft;
+    const sclNativeH = sclBottom - sclTop;
+    const sclScale = Math.min(1, 48 / Math.max(sclNativeW, sclNativeH));
+    sclSamples = await readWindow(
+      sclImage,
+      sclLeft,
+      sclTop,
+      sclRight,
+      sclBottom,
+      Math.max(1, Math.round(sclNativeW * sclScale)),
+      Math.max(1, Math.round(sclNativeH * sclScale)),
+      "nearest",
+    );
+    sclFrame = {
+      minX: sclBox[0] + (sclLeft / sclWidth) * (sclBox[2] - sclBox[0]),
+      maxX: sclBox[0] + (sclRight / sclWidth) * (sclBox[2] - sclBox[0]),
+      maxY: sclBox[3] - (sclTop / sclHeight) * (sclBox[3] - sclBox[1]),
+      minY: sclBox[3] - (sclBottom / sclHeight) * (sclBox[3] - sclBox[1]),
+      width: Math.max(1, Math.round(sclNativeW * sclScale)),
+      height: Math.max(1, Math.round(sclNativeH * sclScale)),
+    };
+  }
   let sum = 0;
   let pixels = 0;
+  const redInside: number[] = [];
+  const nirInside: number[] = [];
+  const sclInside: number[] = [];
   for (let row = 0; row < outH; row += 1) {
     for (let col = 0; col < outW; col += 1) {
       const index = row * outW + col;
       const redDn = Number(redRaster[index]);
       const nirDn = Number(nirRaster[index]);
+      const srcCol = left + ((col + 0.5) / outW) * (right - left);
+      const srcRow = top + ((row + 0.5) / outH) * (bottom - top);
+      const x = minX + (srcCol / width) * (maxX - minX);
+      const y = maxY - (srcRow / height) * (maxY - minY);
+      if (projectedBuffer && sclSamples && sclFrame && pointInRing(x, y, projectedBuffer)) {
+        const sclCol = Math.round((((x - sclFrame.minX) / (sclFrame.maxX - sclFrame.minX)) * sclFrame.width) - 0.5);
+        const sclRow = Math.round((((sclFrame.maxY - y) / (sclFrame.maxY - sclFrame.minY)) * sclFrame.height) - 0.5);
+        const sclValue = sclCol < 0 || sclRow < 0 || sclCol >= sclFrame.width || sclRow >= sclFrame.height
+          ? 0
+          : Number(sclSamples[sclRow * sclFrame.width + sclCol]);
+        redInside.push(redDn);
+        nirInside.push(nirDn);
+        sclInside.push(sclValue);
+      }
       if (!Number.isFinite(redDn) || !Number.isFinite(nirDn) || redDn === 0 || nirDn === 0) continue;
       const red = redDn * SCALE + offset;
       const nir = nirDn * SCALE + offset;
@@ -218,17 +484,14 @@ async function zonalMeanNdvi(
       if (!Number.isFinite(denom) || denom === 0) continue;
       const ndvi = (nir - red) / denom;
       if (!Number.isFinite(ndvi) || ndvi < -1 || ndvi > 1) continue;
-      const srcCol = left + ((col + 0.5) / outW) * (right - left);
-      const srcRow = top + ((row + 0.5) / outH) * (bottom - top);
-      const x = minX + (srcCol / width) * (maxX - minX);
-      const y = maxY - (srcRow / height) * (maxY - minY);
       if (!pointInRing(x, y, projected)) continue;
       sum += ndvi;
       pixels += 1;
     }
   }
-  if (pixels < 3) return null;
-  return { mean: sum / pixels, pixels };
+  const ndvi = pixels < 3 ? null : { mean: sum / pixels, pixels };
+  const msavi = projectedBuffer && sclSamples ? medianMsavi(redInside, nirInside, sclInside, offset) : null;
+  return { ndvi, msavi };
 }
 
 async function openImage(href: string) {
@@ -244,6 +507,7 @@ async function readWindow(
   bottom: number,
   width: number,
   height: number,
+  resampleMethod: "bilinear" | "nearest" = "bilinear",
 ): Promise<ArrayLike<number>> {
   const raster = await image.readRasters({
     window: [left, top, right, bottom],
@@ -252,7 +516,7 @@ async function readWindow(
     samples: [0],
     interleave: true,
     fillValue: 0,
-    resampleMethod: "bilinear",
+    resampleMethod,
   });
   const values = Array.isArray(raster) ? raster[0] : raster;
   if (!values) throw new Error("empty raster");

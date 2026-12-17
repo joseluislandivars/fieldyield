@@ -27,6 +27,8 @@ describe("Copernicus keys", () => {
   it("accepts only Sentinel-2 eodata band keys", () => {
     expect(eodataObjectKey(`s3://eodata/${RED_KEY}`)).toBe(RED_KEY);
     expect(eodataObjectKey(`s3://eodata/${RED_KEY.replace("B04", "B08")}`)).toBe(RED_KEY.replace("B04", "B08"));
+    const sclKey = RED_KEY.replace("R10m/T14RPR_20220322T170001_B04_10m.jp2", "R20m/T14RPR_20220322T170001_SCL_20m.jp2");
+    expect(eodataObjectKey(`s3://eodata/${sclKey}`)).toBe(sclKey);
     expect(eodataObjectKey("https://download.dataspace.copernicus.eu/odata/v1/Products")).toBeNull();
     expect(eodataObjectKey("s3://other/Sentinel-2/MSI/L2A/2022/03/22/tile_B04_10m.jp2")).toBeNull();
     expect(eodataObjectKey(`s3://eodata/Sentinel-2/../../${RED_KEY}`)).toBeNull();

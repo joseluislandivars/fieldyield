@@ -1,5 +1,13 @@
 import { UserError } from "@/lib/geo";
 
+export type PlantingSource = "entered" | "estimated" | "fallback";
+
+export type YearPlanting = {
+  year: number;
+  date: string;
+  source: PlantingSource;
+};
+
 export function chicagoToday(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago",
@@ -56,22 +64,28 @@ export type SeasonWindow = {
   end: string;
 };
 
-export function seasonWindows(plantingDate: string, seasonDays: number, includedYears?: number[] | null): SeasonWindow[] {
+/** Years in the estimate. The planting year is always included. Starts are chosen later, per year. */
+export function seasonYears(plantingDate: string, includedYears?: number[] | null): { year: number; kind: "current" | "prior" }[] {
   if (!isIsoDate(plantingDate)) return [];
   const plantingYear = Number(plantingDate.slice(0, 4));
   const listed = includedYears == null
     ? [0, 1, 2, 3, 4, 5].map((offset) => plantingYear - offset)
     : [plantingYear, ...includedYears];
   const years = [...new Set(listed)].sort((a, b) => b - a);
-  return years.map((year) => {
-    const start = sameMonthDay(plantingDate, year);
-    return {
-      year,
-      kind: year === plantingYear ? "current" : "prior",
-      start,
-      end: addDays(start, seasonDays),
-    };
-  });
+  return years.map((year) => ({ year, kind: year === plantingYear ? "current" : "prior" }));
+}
+
+/** Each year runs from its own planting date through that date plus the season length. */
+export function windowsFromPlantings(plantings: YearPlanting[], seasonDays: number, enteredYear: number): SeasonWindow[] {
+  return [...plantings]
+    .filter((planting) => isIsoDate(planting.date))
+    .sort((a, b) => b.year - a.year)
+    .map((planting) => ({
+      year: planting.year,
+      kind: planting.year === enteredYear ? "current" : "prior",
+      start: planting.date,
+      end: addDays(planting.date, seasonDays),
+    }));
 }
 
 export type IncludedYearsRead =
@@ -122,7 +136,7 @@ export function pastYieldYears(plantingDate: string, includedText: string): numb
   const plantingYear = Number(plantingDate.slice(0, 4));
   const parsed = readIncludedYears(includedText);
   if (parsed.kind === "blank") {
-    return seasonWindows(plantingDate, 150, null).filter((window) => window.kind === "prior").map((window) => window.year);
+    return seasonYears(plantingDate, null).filter((row) => row.kind === "prior").map((row) => row.year);
   }
   return [...parsed.years].filter((year) => year !== plantingYear).sort((a, b) => b - a);
 }

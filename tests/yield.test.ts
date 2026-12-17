@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonWindows } from "@/lib/dates";
+import { addDays, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonYears, windowsFromPlantings, type YearPlanting } from "@/lib/dates";
 import { reflectanceOffset } from "@/lib/sentinel";
 import {
   formatAcres,
@@ -220,12 +220,21 @@ describe("units", () => {
 });
 
 describe("planting date assumption", () => {
-  it("reuses the planting month and day, and moves February 29 to February 28", () => {
+  it("uses the entered date only for that year, and moves February 29 to February 28 on fallback", () => {
     expect(sameMonthDay("2024-02-29", 2025)).toBe("2025-02-28");
-    const windows = seasonWindows("2026-05-01", 150);
-    expect(windows.map((window) => window.year)).toEqual([2026, 2025, 2024, 2023, 2022, 2021]);
-    expect(windows[1]?.start).toBe("2025-05-01");
-    expect(windows[1]?.end).toBe("2025-09-28");
+    const plantings: YearPlanting[] = [
+      { year: 2026, date: "2026-03-19", source: "entered" },
+      { year: 2024, date: "2024-04-02", source: "estimated" },
+      { year: 2022, date: "2022-03-19", source: "fallback" },
+    ];
+    const windows = windowsFromPlantings(plantings, 150, 2026);
+    expect(windows.map((window) => [window.year, window.kind, window.start])).toEqual([
+      [2026, "current", "2026-03-19"],
+      [2024, "prior", "2024-04-02"],
+      [2022, "prior", "2022-03-19"],
+    ]);
+    expect(windows[1]?.end).toBe(addDays("2024-04-02", 150));
+    expect(windows.map((window) => window.start)).not.toContain("2024-03-19");
   });
 
   it("downloads and models only the listed years, and keeps the previous five when blank", () => {
@@ -233,20 +242,20 @@ describe("planting date assumption", () => {
     expect(parseIncludedYears("  ")).toBeNull();
     const listed = parseIncludedYears("2020, 2022, 2024, 2026");
     expect(listed).toEqual([2020, 2022, 2024, 2026]);
-    const windows = seasonWindows("2026-05-01", 150, listed);
-    expect(windows.map((window) => [window.year, window.kind])).toEqual([
+    const years = seasonYears("2026-05-01", listed);
+    expect(years.map((row) => [row.year, row.kind])).toEqual([
       [2026, "current"],
       [2024, "prior"],
       [2022, "prior"],
       [2020, "prior"],
     ]);
-    expect(windows.map((window) => window.year)).not.toContain(2025);
-    expect(windows.map((window) => window.year)).not.toContain(2023);
-    expect(windows.map((window) => window.year)).not.toContain(2021);
+    expect(years.map((row) => row.year)).not.toContain(2025);
+    expect(years.map((row) => row.year)).not.toContain(2023);
+    expect(years.map((row) => row.year)).not.toContain(2021);
     const baseline = parseIncludedYears("2020, 2022, 2024");
     expect(baseline).toEqual([2020, 2022, 2024]);
-    const withoutPlantingYear = seasonWindows("2026-03-19", 150, baseline);
-    expect(withoutPlantingYear.map((window) => [window.year, window.kind])).toEqual([
+    const withoutPlantingYear = seasonYears("2026-03-19", baseline);
+    expect(withoutPlantingYear.map((row) => [row.year, row.kind])).toEqual([
       [2026, "current"],
       [2024, "prior"],
       [2022, "prior"],
@@ -262,14 +271,13 @@ describe("planting date assumption", () => {
   it("keeps the last complete planting date while the field is empty or partial", () => {
     for (const partial of ["", "2026", "2026-03"]) {
       expect(effectivePlantingDate(partial, "2026-03-19")).toBe("2026-03-19");
-      expect(() => seasonWindows(partial, 150)).not.toThrow();
-      expect(seasonWindows(partial, 150)).toEqual([]);
+      expect(() => seasonYears(partial, null)).not.toThrow();
+      expect(seasonYears(partial, null)).toEqual([]);
       expect(() => sameMonthDay(partial, 2025)).not.toThrow();
       expect(() => addDays(partial, 150)).not.toThrow();
     }
     expect(effectivePlantingDate("2026-03-19", "2026-05-01")).toBe("2026-03-19");
-    const windows = seasonWindows("2026-03-19", 150, [2026, 2024, 2022, 2020]);
-    expect(windows.map((window) => window.start)).toEqual(["2026-03-19", "2024-03-19", "2022-03-19", "2020-03-19"]);
+    expect(seasonYears("2026-03-19", [2026, 2024, 2022, 2020]).map((row) => row.year)).toEqual([2026, 2024, 2022, 2020]);
   });
 });
 

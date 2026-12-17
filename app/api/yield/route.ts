@@ -1,7 +1,8 @@
-import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonWindows } from "@/lib/dates";
+import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
+import type { SceneCache } from "@/lib/planting";
 import { sampleSeasons } from "@/lib/sample";
-import { fetchSeasonObservations } from "@/lib/sentinel";
+import { fetchSeasonObservations, resolvePlantingDates } from "@/lib/sentinel";
 import { estimateFromObservations, type SeasonInput } from "@/lib/yield";
 
 export const dynamic = "force-dynamic";
@@ -22,10 +23,13 @@ export async function POST(request: Request) {
   }
   try {
     const input = parseBody(body);
-    const windows = seasonWindows(input.plantingDate, input.seasonDays, input.includedYears);
+    const years = seasonYears(input.plantingDate, input.includedYears);
+    const cache: SceneCache = new Map();
+    const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache);
+    const windows = windowsFromPlantings(plantings, input.seasonDays, Number(input.plantingDate.slice(0, 4)));
     const fetched = await Promise.all(
       windows.map(async (window) => {
-        const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent);
+        const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache);
         return { window, ...result };
       }),
     );
@@ -49,6 +53,7 @@ export async function POST(request: Request) {
       dataSource,
       sampleReason: dataSource === "sample" ? "The satellite service did not return this field. The numbers below are sample data, not this field." : null,
       plantingDate: input.plantingDate,
+      plantingDates: plantings,
       seasonDays: input.seasonDays,
       cloudPercent: input.cloudPercent,
       areaAcres: ringAcres(input.ring),
@@ -70,13 +75,7 @@ function parseBody(body: unknown) {
   if (!isIsoDate(plantingDate)) throw new UserError("Enter a planting date.");
   const year = Number(plantingDate.slice(0, 4));
   if (year < 2017 || year > new Date().getUTCFullYear() + 1) throw new UserError("Choose a planting year from 2017 onward.");
-  let seasonDays = Number(record.seasonDays ?? 150);
-  const harvestDate = typeof record.harvestDate === "string" && record.harvestDate ? record.harvestDate : null;
-  if (harvestDate) {
-    if (!isIsoDate(harvestDate)) throw new UserError("The harvest date is not a real date.");
-    seasonDays = daysBetween(plantingDate, harvestDate);
-    if (seasonDays <= 0) throw new UserError("The harvest date has to be after the planting date.");
-  }
+  const seasonDays = Number(record.seasonDays ?? 150);
   if (!Number.isFinite(seasonDays) || seasonDays < 30 || seasonDays > 220) {
     throw new UserError("Season length must be between 30 and 220 days.");
   }
@@ -86,9 +85,9 @@ function parseBody(body: unknown) {
   }
   const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "");
   const priorYears = new Set(
-    seasonWindows(plantingDate, Math.round(seasonDays), includedYears)
-      .filter((window) => window.kind === "prior")
-      .map((window) => window.year),
+    seasonYears(plantingDate, includedYears)
+      .filter((row) => row.kind === "prior")
+      .map((row) => row.year),
   );
   const yields = parseYields(record.yields, priorYears);
   return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears };
