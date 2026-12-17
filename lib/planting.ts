@@ -19,6 +19,8 @@ export type MsaviSample = {
 export type SceneStats = {
   ndvi: { mean: number; pixels: number } | null;
   msavi: { median: number; validFraction: number } | null;
+  /** In-field masked percent for a yield read. Planting leaves this unset. */
+  fieldCloudPercent?: number;
 };
 
 export type SceneCache = Map<string, Promise<SceneStats | null>>;

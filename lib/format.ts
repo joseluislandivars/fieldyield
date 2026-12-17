@@ -1,5 +1,5 @@
-/** Default maximum tile cloud cover, in percent. */
-export const DEFAULT_CLOUD_PERCENT = 30;
+/** Default maximum cloud and shadow over the field, in percent. */
+export const DEFAULT_CLOUD_PERCENT = 25;
 
 /** Every grower-facing number goes through one of these so the unit is part of the text. */
 

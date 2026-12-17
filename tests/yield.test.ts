@@ -480,8 +480,8 @@ describe("units", () => {
     expect(formatLbsPerAcre(1489)).toBe("1,489 lbs/acre");
     expect(formatDays(1)).toBe("1 day");
     expect(formatDays(35)).toBe("35 days");
-    expect(DEFAULT_CLOUD_PERCENT).toBe(30);
-    expect(formatCloudPercent(DEFAULT_CLOUD_PERCENT)).toBe("30 percent");
+    expect(DEFAULT_CLOUD_PERCENT).toBe(25);
+    expect(formatCloudPercent(DEFAULT_CLOUD_PERCENT)).toBe("25 percent");
     expect(formatNdvi(0.4813)).toBe("0.481");
     expect(formatFitR2(0.966)).toBe("0.966");
     expect(formatNdvi(0.4813)).not.toMatch(/unitless/i);

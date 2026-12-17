@@ -60,31 +60,41 @@ export function eodataObjectKey(href: string): string | null {
   return key;
 }
 
-export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number): Promise<CdseScene[]> {
+/** Yield search. `tileCloudCap` is the permissive tile filter. Same-day choice happens after the field mask. */
+export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], tileCloudCap: number): Promise<CdseScene[]> {
   const body = {
     collections: ["sentinel-2-l2a"],
     intersects: { type: "Polygon", coordinates: [ring] },
     datetime: `${window.start}T00:00:00Z/${addDays(window.end, 0)}T23:59:59Z`,
-    query: { "eo:cloud_cover": { lte: cloudPercent } },
+    query: { "eo:cloud_cover": { lte: tileCloudCap } },
     limit: 100,
   };
   const features = await stacPages(body);
-  const byDate = new Map<string, CdseScene>();
+  const scenes: CdseScene[] = [];
   for (const feature of features) {
     const date = feature.properties?.datetime?.slice(0, 10) ?? "";
     const cloud = feature.properties?.["eo:cloud_cover"];
     const red = feature.assets?.B04_10m;
     const nir = feature.assets?.B08_10m;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cloudPercent) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > tileCloudCap) continue;
     if (!red?.href || !nir?.href || !eodataObjectKey(red.href) || !eodataObjectKey(nir.href)) continue;
     const grid = gridOf(red);
     const nirGrid = gridOf(nir);
     if (!grid || !nirGrid || !sameGrid(grid, nirGrid)) continue;
+    const sclAsset = feature.assets?.SCL_20m ?? feature.assets?.SCL;
+    let scl: string | undefined;
+    let sclGrid: SceneGrid | undefined;
+    if (sclAsset?.href && eodataObjectKey(sclAsset.href)) {
+      const classified = gridOf(sclAsset);
+      if (classified) {
+        scl = sclAsset.href;
+        sclGrid = classified;
+      }
+    }
     const offset = cdseReflectanceOffset(feature.id ?? "", rasterOffset(red));
-    const existing = byDate.get(date);
-    if (!existing || cloud < existing.cloud) byDate.set(date, { date, cloud, red: red.href, nir: nir.href, offset, grid });
+    scenes.push({ date, cloud, red: red.href, nir: nir.href, offset, grid, scl, sclGrid });
   }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return scenes.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Planting-date search. Cloud cap is permissive; pixels are masked later. Newest baseline wins a repeated date. */
@@ -138,12 +148,97 @@ export async function searchCdsePlantingScenes(span: { start: string; end: strin
   }));
 }
 
-export async function readCdseWindow(
+const FIELD_SAMPLE_LONG_SIDE = 400;
+
+export type FieldSample = { scl: number | null; ndvi: number | null };
+
+/** Red, near infrared, and SCL over the field. SCL is the 20 m class under each 10 m sample. */
+export async function readCdseFieldSamples(
   scene: CdseScene,
   ring: LngLat[],
-): Promise<{ mean: number; pixels: number } | null> {
-  const stats = await readCdseSceneStats(scene, ring, null);
-  return stats?.ndvi ?? null;
+): Promise<{ samples: FieldSample[]; hasScl: boolean }> {
+  const keys = credentials();
+  if (!keys) {
+    throw new UserError("Copernicus pixel reads need the read-only S3 keys CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY.");
+  }
+  return withReadSlot(async () => {
+    const client = new S3Client({
+      region: "default",
+      endpoint: CDSE_S3_ENDPOINT,
+      forcePathStyle: true,
+      credentials: keys,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+    const projected = projectRing(ring, scene.grid.epsg);
+    const window = pixelWindow(scene.grid, projected);
+    if (!window) return { samples: [], hasScl: Boolean(scene.scl && scene.sclGrid) };
+    const hasScl = Boolean(scene.scl && scene.sclGrid);
+    const sclWindow = hasScl && scene.sclGrid ? pixelWindow(scene.sclGrid, projectRing(ring, scene.sclGrid.epsg)) : null;
+    try {
+      const [red, nir, scl] = await Promise.all([
+        readBand(client, scene.red, window),
+        readBand(client, scene.nir, window),
+        scene.scl && sclWindow ? readBand(client, scene.scl, sclWindow) : Promise.resolve(null),
+      ]);
+      if (!red || !nir || red.width !== nir.width || red.height !== nir.height || red.originCol !== nir.originCol || red.originRow !== nir.originRow) {
+        throw new Error("scene");
+      }
+      if (hasScl && !scl) throw new Error("scene");
+      return { samples: fieldSamplesOnGrid(red, nir, scl, scene, projected, window), hasScl: Boolean(scl) };
+    } catch (error) {
+      throw asReadError(error);
+    }
+  });
+}
+
+function fieldSamplesOnGrid(
+  redBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number },
+  nirBand: { samples: ArrayLike<number> },
+  sclBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null,
+  scene: CdseScene,
+  projected: LngLat[],
+  window: PixelWindow,
+): FieldSample[] {
+  const nativeW = window.right - window.left;
+  const nativeH = window.bottom - window.top;
+  const scale = Math.min(1, FIELD_SAMPLE_LONG_SIDE / Math.max(nativeW, nativeH));
+  const outW = Math.max(1, Math.round(nativeW * scale));
+  const outH = Math.max(1, Math.round(nativeH * scale));
+  const samples: FieldSample[] = [];
+  for (let row = 0; row < outH; row += 1) {
+    for (let col = 0; col < outW; col += 1) {
+      const srcCol = window.left + ((col + 0.5) / outW) * nativeW;
+      const srcRow = window.top + ((row + 0.5) / outH) * nativeH;
+      const x = scene.grid.minX + (srcCol / scene.grid.width) * (scene.grid.maxX - scene.grid.minX);
+      const y = scene.grid.maxY - (srcRow / scene.grid.height) * (scene.grid.maxY - scene.grid.minY);
+      if (!pointInRing(x, y, projected)) continue;
+      const redDn = bilinear(redBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow);
+      const nirDn = bilinear(nirBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow);
+      let scl: number | null = null;
+      if (sclBand && scene.sclGrid) {
+        const sclCol = Math.floor((((x - scene.sclGrid.minX) / (scene.sclGrid.maxX - scene.sclGrid.minX)) * scene.sclGrid.width) - sclBand.originCol);
+        const sclRow = Math.floor((((scene.sclGrid.maxY - y) / (scene.sclGrid.maxY - scene.sclGrid.minY)) * scene.sclGrid.height) - sclBand.originRow);
+        const value = sclCol < 0 || sclRow < 0 || sclCol >= sclBand.width || sclRow >= sclBand.height
+          ? null
+          : Number(sclBand.samples[sclRow * sclBand.width + sclCol]);
+        scl = value != null && Number.isFinite(value) ? value : null;
+      }
+      samples.push({ scl, ndvi: ndviFromDigitalNumber(redDn, nirDn, scene.offset) });
+    }
+  }
+  return samples;
+}
+
+function ndviFromDigitalNumber(redDn: number, nirDn: number, offset: number): number | null {
+  if (!Number.isFinite(redDn) || !Number.isFinite(nirDn) || redDn === 0 || nirDn === 0) return null;
+  const red = redDn * SCALE + offset;
+  const nir = nirDn * SCALE + offset;
+  const denom = nir + red;
+  if (!Number.isFinite(denom) || denom === 0) return null;
+  const ndvi = (nir - red) / denom;
+  if (!Number.isFinite(ndvi) || ndvi < -1 || ndvi > 1) return null;
+  return ndvi;
 }
 
 /** One red and near-infrared read. NDVI uses the field outline. MSAVI2 uses the inward buffer when SCL is present. */

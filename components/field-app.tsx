@@ -8,7 +8,6 @@ import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
-  DEFAULT_CLOUD_PERCENT,
   formatAcres,
   formatLbsPerAcre,
   formatThroughDay,
@@ -49,7 +48,7 @@ export function FieldApp() {
   const [plantingDate, setPlantingDate] = useState("");
   const [seasonDays, setSeasonDays] = useState("150");
   const [includedYears, setIncludedYears] = useState("");
-  const [cloudPercent, setCloudPercent] = useState(DEFAULT_CLOUD_PERCENT);
+  const [cloudPercent, setCloudPercent] = useState(25);
   const [yields, setYields] = useState<Record<number, string>>({});
   const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("texas_nass");
   const [progress, setProgress] = useState(0);
@@ -340,6 +339,7 @@ export function FieldApp() {
         <label className="field">
           Cloud cover ({cloudPercent}%)
           <input type="range" min={0} max={100} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
+          <span className="help">Max cloud/shadow allowed over your field. Cloudy pixels are masked out; dates above this limit are skipped.</span>
         </label>
         <h2>Harvested yield (lbs/acre)</h2>
         <div className="choice" role="radiogroup" aria-label="Harvested yield default">
