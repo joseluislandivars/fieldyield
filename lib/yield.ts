@@ -13,14 +13,21 @@
  */
 
 import { fitLogNormalNdvi } from "@/lib/log-normal";
+import { DEFAULT_VEGETATION_INDEX, vegetationClamp, type VegetationIndex } from "@/lib/vegetation";
 
 export const MIN_CLEAR_DATES = 6;
 
 /** Hold a modeled NDVI inside 0 to 1. A value below 0 counts as 0. */
 export function clampModeledNdvi(value: number): number | null {
+  return clampModeledIndex(value, "ndvi");
+}
+
+/** Canopeo, GNDVI, and NDVI stay inside 0 to 1. ExG stays at or above 0. */
+export function clampModeledIndex(value: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX): number | null {
   if (!Number.isFinite(value)) return null;
   if (value < 0) return 0;
-  return value > 1 ? 1 : value;
+  if (vegetationClamp(index) === "unit" && value > 1) return 1;
+  return value;
 }
 
 /** Chart axis for modeled NDVI. Six labels, evenly spaced, inside 0 to 1. */
@@ -137,6 +144,7 @@ export type EstimateInput = {
   harvestedYieldsLbsPerAcre: { year: number; lbsPerAcre: number }[];
   /** Blank years use this set. Defaults to Texas NASS. */
   yieldDefault?: YieldDefaultSet;
+  vegetationIndex?: VegetationIndex;
   todayDaysAfterPlanting: number;
 };
 
@@ -288,7 +296,8 @@ export function fitYieldLinear(
 export function estimateFromObservations(input: EstimateInput): Estimate {
   const seasonDays = input.seasonDays;
   const grid = fiveDayGrid(seasonDays);
-  const curves = input.seasons.map((season) => fitSeason(season, grid));
+  const index = input.vegetationIndex ?? DEFAULT_VEGETATION_INDEX;
+  const curves = input.seasons.map((season) => fitSeason(season, grid, index));
   const current = curves.find((curve) => curve.kind === "current") ?? null;
   const priors = curves.filter((curve) => curve.kind === "prior");
   const failedYears = priors.filter((curve) => !curve.ok).map((curve) => curve.year);
@@ -414,7 +423,7 @@ function describeFit(paired: readonly { source: HarvestedYieldSource }[]): strin
   return extras.length === 0 ? `${line}.` : `${line}. ${extras.join(". ")}.`;
 }
 
-function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
+function fitSeason(season: SeasonInput, grid: number[], index: VegetationIndex): SeasonCurve {
   const observations = season.observations
     .filter((point) => Number.isFinite(point.day) && Number.isFinite(point.ndvi))
     .sort((a, b) => a.day - b.day);
@@ -433,8 +442,11 @@ function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
       grid: grid.map((day) => ({ day, ndvi: null })),
     };
   }
-  const fit = fitLogNormalNdvi(observations.map((point) => ({ x: point.day, y: point.ndvi })));
-  const modeled = grid.map((day) => ({ day, ndvi: clampModeledNdvi(fit.predict(day)) }));
+  const fit = fitLogNormalNdvi(
+    observations.map((point) => ({ x: point.day, y: point.ndvi })),
+    vegetationClamp(index),
+  );
+  const modeled = grid.map((day) => ({ day, ndvi: clampModeledIndex(fit.predict(day), index) }));
   const rAvg = average(
     modeled.map((point) => point.ndvi).filter((value): value is number => value != null && value >= 0),
   );

@@ -18,6 +18,13 @@ import {
   type SceneCache,
   type SceneStats,
 } from "@/lib/planting";
+import {
+  DEFAULT_VEGETATION_INDEX,
+  bandsForIndex,
+  indexAtPixel,
+  reflectanceFromDigitalNumber,
+  type VegetationIndex,
+} from "@/lib/vegetation";
 import type { Observation } from "@/lib/yield";
 
 const SCALE = 0.0001;
@@ -35,6 +42,8 @@ type Scene = {
   collection: YieldCollection;
   red: string;
   nir: string;
+  blue?: string;
+  green?: string;
   scl?: string;
   /** Added to DN × 0.0001. Collection 1 needs −0.1. The older COGs already removed it. */
   offset: number;
@@ -176,17 +185,18 @@ export async function fetchSeasonObservations(
   cloudPercent: number,
   cache?: SceneCache,
   onProgress?: SeasonProgress,
+  index: VegetationIndex = DEFAULT_VEGETATION_INDEX,
 ): Promise<SeasonFetch> {
   const useCdse = cdseConfigured();
   try {
-    const scenes = await searchScenes(window, ring, cloudPercent, useCdse);
+    const scenes = await searchScenes(window, ring, cloudPercent, useCdse, index);
     if (scenes.length === 0) {
       return { observations: [], upstreamError: false, note: null };
     }
     const span = daysBetween(window.start, window.end);
     const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
       try {
-        const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
+        const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache, index), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
         if (!zonal) return { status: "fail" as const };
         if (zonal.status !== "ok") return { status: "drop" as const };
         const day = daysBetween(window.start, scene.date);
@@ -358,11 +368,20 @@ type EarthFeature = {
   id?: string;
   properties?: { datetime?: string; "eo:cloud_cover"?: number; "s2:processing_baseline"?: number | string };
   assets?: {
+    blue?: { href?: string };
+    green?: { href?: string; "raster:bands"?: { offset?: number }[] };
     red?: { href?: string; "raster:bands"?: { offset?: number }[] };
     nir?: { href?: string };
     scl?: { href?: string };
   };
 };
+
+function hrefsForIndex(index: VegetationIndex, hrefs: { blue?: string; green?: string; red?: string; nir?: string }): boolean {
+  return bandsForIndex(index).every((band) => {
+    const href = hrefs[band];
+    return Boolean(href && isCogHref(href));
+  });
+}
 
 async function earthPages(body: unknown): Promise<EarthFeature[]> {
   const features: EarthFeature[] = [];
@@ -408,12 +427,13 @@ async function readYieldNdvi(
   scene: Scene,
   ring: LngLat[],
   cloudPercent: number,
-  cache?: SceneCache,
+  cache: SceneCache | undefined,
+  index: VegetationIndex,
 ): Promise<{ status: "ok"; mean: number; fieldCloudPercent: number } | { status: "drop" } | null> {
-  const stats = await cachedStats(`${scene.red}|field|${cloudPercent}|${scene.scl ?? ""}`, cache, async () => {
+  const stats = await cachedStats(`${scene.red}|${scene.nir}|${scene.green ?? ""}|${scene.blue ?? ""}|field|${cloudPercent}|${scene.scl ?? ""}|${index}`, cache, async () => {
     const loaded = scene.grid
-      ? await readCdseFieldSamples({ ...scene, grid: scene.grid, scl: scene.scl, sclGrid: scene.sclGrid }, ring)
-      : await readEarthFieldSamples(scene, ring);
+      ? await readCdseFieldSamples({ ...scene, grid: scene.grid, scl: scene.scl, sclGrid: scene.sclGrid }, ring, index)
+      : await readEarthFieldSamples(scene, ring, index);
     const summary = summarizeFieldSamples(loaded.samples, cloudPercent, { hasScl: loaded.hasScl, tileCloudPercent: scene.cloud });
     if (!summary.keep || summary.meanNdvi == null) return { ndvi: null, msavi: null };
     return {
@@ -442,10 +462,10 @@ async function cachedStats(key: string, cache: SceneCache | undefined, load: () 
   return pending;
 }
 
-async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number, useCdse: boolean): Promise<Scene[]> {
+async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number, useCdse: boolean, index: VegetationIndex): Promise<Scene[]> {
   const cap = tileCloudCap(cloudPercent);
   if (useCdse) {
-    const scenes = await searchCdseScenes(window, ring, cap);
+    const scenes = await searchCdseScenes(window, ring, cap, index);
     return scenes
       .filter((scene) => scene.scl || scene.cloud <= cloudPercent)
       .map((scene) => ({
@@ -454,6 +474,8 @@ async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: 
         collection: "cdse" as const,
         red: scene.red,
         nir: scene.nir,
+        blue: scene.blue,
+        green: scene.green,
         scl: scene.scl,
         offset: scene.offset,
         grid: scene.grid,
@@ -461,8 +483,8 @@ async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: 
       }));
   }
   const [collection1, legacy] = await Promise.all([
-    searchCollection("sentinel-2-c1-l2a", window, ring, cloudPercent).catch(() => null),
-    searchCollection("sentinel-2-l2a", window, ring, cloudPercent).catch(() => null),
+    searchCollection("sentinel-2-c1-l2a", window, ring, cloudPercent, index).catch(() => null),
+    searchCollection("sentinel-2-l2a", window, ring, cloudPercent, index).catch(() => null),
   ]);
   if (!collection1 && !legacy) throw new Error("stac");
   return [...(legacy ?? []), ...(collection1 ?? [])].sort((a, b) => a.date.localeCompare(b.date));
@@ -473,6 +495,7 @@ async function searchCollection(
   window: SeasonWindow,
   ring: LngLat[],
   cloudPercent: number,
+  index: VegetationIndex,
 ): Promise<Scene[]> {
   const cap = tileCloudCap(cloudPercent);
   const body = {
@@ -486,10 +509,13 @@ async function searchCollection(
         "id",
         "properties.datetime",
         "properties.eo:cloud_cover",
+        "assets.blue.href",
+        "assets.green.href",
         "assets.red.href",
         "assets.nir.href",
         "assets.scl.href",
         "assets.red.raster:bands",
+        "assets.green.raster:bands",
       ],
     },
   };
@@ -500,18 +526,22 @@ async function searchCollection(
     const cloud = feature.properties?.["eo:cloud_cover"];
     const red = feature.assets?.red?.href;
     const nir = feature.assets?.nir?.href;
+    const blue = feature.assets?.blue?.href;
+    const green = feature.assets?.green?.href;
     const sclHref = feature.assets?.scl?.href;
-    const stacOffset = feature.assets?.red?.["raster:bands"]?.[0]?.offset;
+    const stacOffset = feature.assets?.red?.["raster:bands"]?.[0]?.offset ?? feature.assets?.green?.["raster:bands"]?.[0]?.offset;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cap) continue;
-    if (!red || !nir || !isCogHref(red) || !isCogHref(nir)) continue;
+    if (!hrefsForIndex(index, { blue, green, red, nir })) continue;
     const scl = sclHref && isCogHref(sclHref) ? sclHref : undefined;
     if (!scl && cloud > cloudPercent) continue;
     scenes.push({
       date,
       cloud,
       collection,
-      red,
-      nir,
+      red: red ?? "",
+      nir: nir ?? "",
+      blue: blue && isCogHref(blue) ? blue : undefined,
+      green: green && isCogHref(green) ? green : undefined,
       scl,
       offset: reflectanceOffset(collection, typeof stacOffset === "number" ? stacOffset : null),
     });
@@ -519,16 +549,30 @@ async function searchCollection(
   return scenes;
 }
 
-async function readEarthFieldSamples(scene: Scene, ring: LngLat[]): Promise<{ samples: FieldSample[]; hasScl: boolean }> {
-  if (!isCogHref(scene.red) || !isCogHref(scene.nir)) throw new Error("scene");
+async function readEarthFieldSamples(scene: Scene, ring: LngLat[], index: VegetationIndex): Promise<{ samples: FieldSample[]; hasScl: boolean }> {
+  const needed = bandsForIndex(index);
+  const hrefs = {
+    blue: scene.blue,
+    green: scene.green,
+    red: isCogHref(scene.red) ? scene.red : undefined,
+    nir: isCogHref(scene.nir) ? scene.nir : undefined,
+  };
+  if (!hrefsForIndex(index, hrefs)) throw new Error("scene");
   const sclHref = scene.scl && isCogHref(scene.scl) ? scene.scl : null;
-  const [redImage, nirImage] = await Promise.all([openImage(scene.red), openImage(scene.nir)]);
-  const width = redImage.getWidth();
-  const height = redImage.getHeight();
-  if (width !== nirImage.getWidth() || height !== nirImage.getHeight() || width < 2 || height < 2) throw new Error("scene");
-  const bbox = redImage.getBoundingBox();
+  const opened = await Promise.all(needed.map(async (band) => {
+    const href = hrefs[band];
+    if (!href) throw new Error("scene");
+    return [band, await openImage(href)] as const;
+  }));
+  const images = Object.fromEntries(opened) as Partial<Record<(typeof needed)[number], Awaited<ReturnType<typeof openImage>>>>;
+  const reference = images[needed[0] ?? "red"];
+  if (!reference) throw new Error("scene");
+  const width = reference.getWidth();
+  const height = reference.getHeight();
+  if (width < 2 || height < 2 || needed.some((band) => images[band]?.getWidth() !== width || images[band]?.getHeight() !== height)) throw new Error("scene");
+  const bbox = reference.getBoundingBox();
   const [minX, minY, maxX, maxY] = bbox;
-  const epsg = epsgOf(redImage.getGeoKeys() as { ProjectedCSTypeGeoKey?: number; GeographicTypeGeoKey?: number });
+  const epsg = epsgOf(reference.getGeoKeys() as { ProjectedCSTypeGeoKey?: number; GeographicTypeGeoKey?: number });
   const projected = projectRing(ring, epsg);
   if (!overlaps(projected, minX, minY, maxX, maxY)) return { samples: [], hasScl: Boolean(sclHref) };
   const window = pixelWindow({ minX, minY, maxX, maxY, width, height }, projected);
@@ -538,10 +582,11 @@ async function readEarthFieldSamples(scene: Scene, ring: LngLat[]): Promise<{ sa
   const scale = Math.min(1, FIELD_SAMPLE_LONG_SIDE / Math.max(nativeW, nativeH));
   const outW = Math.max(1, Math.round(nativeW * scale));
   const outH = Math.max(1, Math.round(nativeH * scale));
-  const [redRaster, nirRaster] = await Promise.all([
-    readWindow(redImage, window.left, window.top, window.right, window.bottom, outW, outH),
-    readWindow(nirImage, window.left, window.top, window.right, window.bottom, outW, outH),
-  ]);
+  const rasters = Object.fromEntries(await Promise.all(needed.map(async (band) => {
+    const image = images[band];
+    if (!image) throw new Error("scene");
+    return [band, await readWindow(image, window.left, window.top, window.right, window.bottom, outW, outH)] as const;
+  }))) as Partial<Record<(typeof needed)[number], ArrayLike<number>>>;
   let sclSamples: ArrayLike<number> | null = null;
   let sclFrame: RasterFrame | null = null;
   if (sclHref) {
@@ -574,9 +619,18 @@ async function readEarthFieldSamples(scene: Scene, ring: LngLat[]): Promise<{ sa
       const x = minX + (srcCol / width) * (maxX - minX);
       const y = maxY - (srcRow / height) * (maxY - minY);
       if (!pointInRing(x, y, projected)) continue;
-      const index = row * outW + col;
+      const sampleIndex = row * outW + col;
       const scl = sclSamples && sclFrame ? sclValue(sclSamples, sclFrame, x, y) : null;
-      samples.push({ scl, ndvi: ndviFromDigitalNumber(Number(redRaster[index]), Number(nirRaster[index]), scene.offset) });
+      samples.push({
+        scl,
+        ndvi: indexAtPixel(index, {
+          scl,
+          blue: rasters.blue ? reflectanceFromDigitalNumber(Number(rasters.blue[sampleIndex]), scene.offset) : null,
+          green: rasters.green ? reflectanceFromDigitalNumber(Number(rasters.green[sampleIndex]), scene.offset) : null,
+          red: rasters.red ? reflectanceFromDigitalNumber(Number(rasters.red[sampleIndex]), scene.offset) : null,
+          nir: rasters.nir ? reflectanceFromDigitalNumber(Number(rasters.nir[sampleIndex]), scene.offset) : null,
+        }),
+      });
     }
   }
   return { samples, hasScl: Boolean(sclFrame) };

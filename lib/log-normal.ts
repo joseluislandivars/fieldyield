@@ -35,17 +35,19 @@ export function logNormalNdvi(day: number, a: number, x0: number, b: number): nu
   return Number.isFinite(value) ? value : 0;
 }
 
-/** Log-normal evaluated on a day, clamped to 0–1. */
-export function evaluateLogNormalNdvi(day: number, parameters: LogNormalParameters): number {
-  return clampUnit(logNormalNdvi(day, parameters.a, parameters.x0, parameters.b));
+export type LogNormalClamp = "unit" | "nonnegative";
+
+/** Log-normal evaluated on a day. Unit indexes clamp to 0–1. ExG clamps to >= 0. */
+export function evaluateLogNormalNdvi(day: number, parameters: LogNormalParameters, clamp: LogNormalClamp = "unit"): number {
+  return clampOutput(logNormalNdvi(day, parameters.a, parameters.x0, parameters.b), clamp);
 }
 
-export function fitLogNormalNdvi(points: readonly Point[]): LogNormalNdviFit {
+export function fitLogNormalNdvi(points: readonly Point[], clamp: LogNormalClamp = "unit"): LogNormalNdviFit {
   try {
     const samples = points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
     const positive = samples.filter((point) => point.x > 0);
-    if (positive.length < MIN_POSITIVE_DAYS) return fallbackFit(samples);
-    const loss = (parameters: LogNormalParameters) => clampedError(samples, parameters);
+    if (positive.length < MIN_POSITIVE_DAYS) return fallbackFit(samples, clamp);
+    const loss = (parameters: LogNormalParameters) => clampedError(samples, parameters, clamp);
     const peak = positive.reduce((highest, point) => Math.max(highest, point.y), 0);
     const a0 = clampRange(peak, LOG_NORMAL_A_MIN, LOG_NORMAL_A_MAX);
     let best = projectParameters({ a: a0, x0: LOG_NORMAL_X0_STARTS[0], b: LOG_NORMAL_B_STARTS[0] });
@@ -62,40 +64,40 @@ export function fitLogNormalNdvi(points: readonly Point[]): LogNormalNdviFit {
         }
       }
     }
-    const predict = (day: number) => evaluateLogNormalNdvi(day, best);
+    const predict = (day: number) => evaluateLogNormalNdvi(day, best, clamp);
     return { ...best, r2: determination(samples, predict), fallback: false, predict };
   } catch {
-    return fallbackFit(points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y)));
+    return fallbackFit(points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y)), clamp);
   }
 }
 
-function fallbackFit(samples: readonly Point[]): LogNormalNdviFit {
-  const predict = (day: number) => interpolateClamped(samples, day);
+function fallbackFit(samples: readonly Point[], clamp: LogNormalClamp): LogNormalNdviFit {
+  const predict = (day: number) => interpolateClamped(samples, day, clamp);
   return { a: null, x0: null, b: null, r2: determination(samples, predict), fallback: true, predict };
 }
 
-function interpolateClamped(samples: readonly Point[], day: number): number {
+function interpolateClamped(samples: readonly Point[], day: number, clamp: LogNormalClamp): number {
   if (!(day > 0)) return 0;
   const knots = samples.filter((point) => point.x > 0).sort((left, right) => left.x - right.x);
   const first = knots[0];
   if (!first) return 0;
-  if (day <= first.x) return clampUnit(first.y * (day / first.x));
+  if (day <= first.x) return clampOutput(first.y * (day / first.x), clamp);
   const last = knots[knots.length - 1] ?? first;
-  if (day >= last.x) return clampUnit(last.y);
+  if (day >= last.x) return clampOutput(last.y, clamp);
   for (let index = 1; index < knots.length; index += 1) {
     const right = knots[index];
     const left = knots[index - 1];
     if (!right || !left || day > right.x || right.x <= left.x) continue;
     const span = (day - left.x) / (right.x - left.x);
-    return clampUnit(left.y + span * (right.y - left.y));
+    return clampOutput(left.y + span * (right.y - left.y), clamp);
   }
-  return clampUnit(last.y);
+  return clampOutput(last.y, clamp);
 }
 
-function clampedError(samples: readonly Point[], parameters: LogNormalParameters): number {
+function clampedError(samples: readonly Point[], parameters: LogNormalParameters, clamp: LogNormalClamp): number {
   let sum = 0;
   for (const point of samples) {
-    const residual = point.y - evaluateLogNormalNdvi(point.x, parameters);
+    const residual = point.y - evaluateLogNormalNdvi(point.x, parameters, clamp);
     sum += residual * residual;
   }
   return sum;
@@ -169,7 +171,8 @@ function clampRange(value: number, min: number, max: number): number {
   return value;
 }
 
-function clampUnit(value: number): number {
+function clampOutput(value: number, clamp: LogNormalClamp): number {
   if (!Number.isFinite(value) || value < 0) return 0;
-  return value > 1 ? 1 : value;
+  if (clamp === "unit" && value > 1) return 1;
+  return value;
 }

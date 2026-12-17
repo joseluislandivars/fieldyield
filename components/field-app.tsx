@@ -23,6 +23,13 @@ import {
   renderNdviPngSvg,
 } from "@/lib/ndvi-chart";
 import { defaultHarvestedYield, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
+import {
+  DEFAULT_VEGETATION_INDEX,
+  VEGETATION_INDEXES,
+  chooseVegetationIndex,
+  vegetationIndexLabel,
+  type VegetationIndex,
+} from "@/lib/vegetation";
 
 type Place = { id: string; label: string; detail: string; lng: number; lat: number };
 
@@ -37,6 +44,7 @@ type YieldPayload = {
   fetchNotes: string[];
   seasonSpans: { year: number; kind: "current" | "prior"; start: string; end: string }[];
   estimate: Estimate;
+  vegetationIndex?: VegetationIndex;
 };
 
 export function FieldApp() {
@@ -58,6 +66,7 @@ export function FieldApp() {
   const [cloudPercent, setCloudPercent] = useState(25);
   const [yields, setYields] = useState<Record<number, string>>({});
   const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("texas_nass");
+  const [vegetationIndex, setVegetationIndex] = useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,6 +135,7 @@ export function FieldApp() {
           cloudPercent,
           includedYears,
           yieldDefault,
+          vegetationIndex,
           yields: years.map((year) => ({
             year,
             lbsPerAcre: yields[year]?.trim() ? Number(yields[year]) : null,
@@ -348,6 +358,19 @@ export function FieldApp() {
           <input type="range" min={0} max={100} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
           <span className="help">Max cloud/shadow allowed over your field. Cloudy pixels are masked out; dates above this limit are skipped.</span>
         </label>
+        <h2>Vegetation index</h2>
+        <div className="choice" role="radiogroup" aria-label="Vegetation index">
+          {VEGETATION_INDEXES.map((index) => (
+            <button
+              type="button"
+              key={index}
+              aria-pressed={vegetationIndex === index}
+              onClick={() => setVegetationIndex((current) => chooseVegetationIndex(current, index))}
+            >
+              {vegetationIndexLabel(index)}
+            </button>
+          ))}
+        </div>
         <h2>Harvested yield (lbs/acre)</h2>
         <div className="choice" role="radiogroup" aria-label="Harvested yield default">
           <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>Texas NASS</button>
@@ -390,6 +413,8 @@ function Results({ payload }: { payload: YieldPayload }) {
   const estimate = payload.estimate;
   const percent = estimate.percent;
   const through = estimate.percentThroughDay;
+  const index = payload.vegetationIndex ?? DEFAULT_VEGETATION_INDEX;
+  const indexLabel = vegetationIndexLabel(index);
   return (
     <div>
       {payload.dataSource === "sample" ? <p className="banner">{payload.sampleReason}</p> : null}
@@ -409,10 +434,10 @@ function Results({ payload }: { payload: YieldPayload }) {
       {estimate.yieldComparison ? <YieldComparison comparison={estimate.yieldComparison} /> : null}
       <p className="help">{estimate.fitNote}</p>
       {estimate.slopeNote ? <p className="help">{estimate.slopeNote}</p> : null}
-      {estimate.equation ? <p className="help">{equationText(estimate.equation)}</p> : null}
-      <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} />
-      <SeasonTable curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} />
-      <h2>5-day comparison</h2>
+      {estimate.equation ? <p className="help">{equationText(estimate.equation, indexLabel)}</p> : null}
+      <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
+      <SeasonTable curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} indexLabel={indexLabel} />
+      <h2>{indexLabel} 5-day comparison</h2>
       <div className="table-scroll">
         <table className="dense">
           <thead>
@@ -445,10 +470,12 @@ function SeasonTable({
   curves,
   spans,
   estimate,
+  indexLabel,
 }: {
   curves: SeasonCurve[];
   spans: { year: number; start: string; end: string }[];
   estimate: Estimate;
+  indexLabel: string;
 }) {
   return (
     <div className="table-scroll">
@@ -459,7 +486,7 @@ function SeasonTable({
             <th>Season</th>
             <th className="num">Clear</th>
             <th className="num">Fit</th>
-            <th className="num">Avg NDVI</th>
+            <th className="num">Avg {indexLabel}</th>
             <th className="num">Yield</th>
           </tr>
         </thead>
@@ -523,10 +550,10 @@ function YieldComparison({ comparison }: { comparison: NonNullable<Estimate["yie
   );
 }
 
-function equationText(equation: NonNullable<Estimate["equation"]>): string {
+function equationText(equation: NonNullable<Estimate["equation"]>, indexLabel: string): string {
   const { a, b, c, kind } = equation;
-  if (kind === "linear") return `${formatCoefficient(b)}×NDVI + ${formatCoefficient(c)} lbs/acre.`;
-  return `${formatCoefficient(a)}×NDVI² + ${formatCoefficient(b)}×NDVI + ${formatCoefficient(c)} lbs/acre.`;
+  if (kind === "linear") return `${formatCoefficient(b)}×${indexLabel} + ${formatCoefficient(c)} lbs/acre.`;
+  return `${formatCoefficient(a)}×${indexLabel}² + ${formatCoefficient(b)}×${indexLabel} + ${formatCoefficient(c)} lbs/acre.`;
 }
 
 function formatCoefficient(value: number): string {
@@ -534,26 +561,38 @@ function formatCoefficient(value: number): string {
   return rounded.toLocaleString("en-US");
 }
 
-function CurveChart({ curves, seasonDays, targetYear }: { curves: SeasonCurve[]; seasonDays: number; targetYear: number }) {
-  const chart = useMemo(() => buildNdviChart(curves, seasonDays), [curves, seasonDays]);
+function CurveChart({
+  curves,
+  seasonDays,
+  targetYear,
+  indexLabel,
+  vegetationIndex,
+}: {
+  curves: SeasonCurve[];
+  seasonDays: number;
+  targetYear: number;
+  indexLabel: string;
+  vegetationIndex: VegetationIndex;
+}) {
+  const chart = useMemo(() => buildNdviChart(curves, seasonDays, indexLabel), [curves, seasonDays, indexLabel]);
   const button = ndviDownloadButton();
   const { width, height, left, top, plotRight, plotBottom, lineWidth, yTicks, xTicks, series, meanPoints, yLabel, xLabel } = chart;
   return (
     <>
       <div className="chart-heading">
-        <h2>NDVI</h2>
+        <h2>{indexLabel}</h2>
         <button
           type={button.type}
           className={button.className}
           onClick={() => {
-            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear), ndviPngPixelSize(chart)).catch(() => undefined);
+            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex), ndviPngPixelSize(chart)).catch(() => undefined);
           }}
         >
           {button.label}
         </button>
       </div>
       <figure className="chart-block">
-        <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI against days after planting">
+        <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Modeled ${indexLabel} against days after planting`}>
           {yTicks.map((tick) => (
             <line key={`grid-${tick.value}`} x1={left} x2={plotRight} y1={tick.y} y2={tick.y} stroke="#e6e6ea" strokeWidth={1} />
           ))}

@@ -1,4 +1,5 @@
 import { ndviChartTicks, type SeasonCurve } from "@/lib/yield";
+import { DEFAULT_VEGETATION_INDEX, vegetationPngSlug, type VegetationIndex } from "@/lib/vegetation";
 
 export const NDVI_CHART_COLORS = ["#0071e3", "#8e8e93", "#30a14e", "#bf5af2", "#ff9f0a", "#ff375f"] as const;
 export const NDVI_DOWNLOAD_LABEL = "Download PNG";
@@ -27,6 +28,7 @@ export type NdviSeries = {
 };
 
 export type NdviChart = {
+  title: string;
   width: number;
   height: number;
   left: number;
@@ -48,8 +50,8 @@ export function ndviDownloadButton(): { type: "button"; label: string; className
   return { type: "button", label: NDVI_DOWNLOAD_LABEL, className: "chart-download" };
 }
 
-export function ndviPngFilename(targetYear: number): string {
-  return `fieldyield-ndvi-${targetYear}.png`;
+export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX): string {
+  return `fieldyield-${vegetationPngSlug(index)}-${targetYear}.png`;
 }
 
 export function ndviTargetYear(curves: { year: number; kind: string }[], plantingDate: string): number {
@@ -64,7 +66,7 @@ export function ndviPngPixelSize(chart: Pick<NdviChart, "exportWidth" | "exportH
   return { width: chart.exportWidth * scale, height: chart.exportHeight * scale, scale };
 }
 
-export function buildNdviChart(curves: SeasonCurve[], seasonDays: number): NdviChart {
+export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title = NDVI_CHART_TITLE): NdviChart {
   const width = PLOT_WIDTH;
   const height = PLOT_HEIGHT;
   const left = PLOT_LEFT;
@@ -72,9 +74,10 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number): NdviC
   const plotRight = width - PLOT_RIGHT;
   const plotBottom = height - PLOT_BOTTOM;
   const spanDays = Math.max(seasonDays, 1);
+  const yMax = chartYMax(curves);
   const xOf = (day: number) => left + (day / spanDays) * (plotRight - left);
-  const yOf = (ndvi: number) => plotBottom - ndvi * (plotBottom - top);
-  const yTicks = ndviChartTicks().map((value) => ({ value, x: left, y: yOf(value), label: value.toFixed(1) }));
+  const yOf = (value: number) => plotBottom - (value / yMax) * (plotBottom - top);
+  const yTicks = yTickValues(yMax).map((value) => ({ value, x: left, y: yOf(value), label: value.toFixed(1) }));
   const xTicks = dayTicks(spanDays).map((value) => ({ value, x: xOf(value), y: plotBottom, label: String(value) }));
   const series = curves.flatMap((curve, index) => {
     const points = curve.grid
@@ -103,7 +106,8 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number): NdviC
     lineWidth: NDVI_LINE_WIDTH,
     yTicks,
     xTicks,
-    yLabel: { x: 16, y: top + (plotBottom - top) / 2, text: NDVI_CHART_TITLE },
+    title,
+    yLabel: { x: 16, y: top + (plotBottom - top) / 2, text: title },
     xLabel: { x: left + (plotRight - left) / 2, y: height - 8, text: NDVI_X_LABEL },
     series,
     meanPoints,
@@ -135,7 +139,7 @@ export function renderNdviPngSvg(chart: NdviChart, scale = NDVI_PNG_SCALE): stri
     const fill = item.current ? "#1d1d1f" : "#6e6e73";
     return `<line x1="${item.x + 1}" y1="${item.y}" x2="${item.x + 21}" y2="${item.y}" stroke="${item.color}" stroke-width="${chart.lineWidth}" stroke-linecap="round"${dash}/><text x="${item.x + 28}" y="${item.y}" dominant-baseline="middle" font-family="${font}" font-size="12"${weight} fill="${fill}">${xml(item.label)}</text>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixel.width}" height="${pixel.height}" viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"><rect width="${chart.exportWidth}" height="${chart.exportHeight}" fill="#ffffff"/><text x="1" y="22" font-family="${font}" font-size="17" font-weight="600" fill="#1d1d1f">${xml(NDVI_CHART_TITLE)}</text><g transform="translate(0,${TITLE_BAND})">${plot}</g><g id="ndvi-legend" transform="translate(0,${TITLE_BAND + chart.height + legend.offset})">${legendMarkup}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixel.width}" height="${pixel.height}" viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"><rect width="${chart.exportWidth}" height="${chart.exportHeight}" fill="#ffffff"/><text x="1" y="22" font-family="${font}" font-size="17" font-weight="600" fill="#1d1d1f">${xml(chart.title)}</text><g transform="translate(0,${TITLE_BAND})">${plot}</g><g id="ndvi-legend" transform="translate(0,${TITLE_BAND + chart.height + legend.offset})">${legendMarkup}</g></svg>`;
 }
 
 export function downloadNdviPng(svg: string, filename: string, pixelSize: { width: number; height: number }): Promise<void> {
@@ -181,6 +185,26 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     image.onerror = () => reject(new Error("chart"));
     image.src = url;
   });
+}
+
+function chartYMax(curves: SeasonCurve[]): number {
+  let max = 1;
+  for (const curve of curves) {
+    for (const point of curve.grid) {
+      if (point.ndvi != null && point.ndvi > max) max = point.ndvi;
+    }
+  }
+  return max;
+}
+
+function yTickValues(yMax: number): number[] {
+  if (yMax <= 1) return ndviChartTicks();
+  const step = yMax <= 2 ? 0.2 : 0.5;
+  const ticks: number[] = [];
+  for (let value = 0; value <= yMax + 1e-9; value += step) ticks.push(Math.round(value * 10) / 10);
+  const last = ticks[ticks.length - 1] ?? 0;
+  if (last < yMax - 1e-6) ticks.push(Math.round(yMax * 10) / 10);
+  return ticks;
 }
 
 function dayTicks(seasonDays: number): number[] {

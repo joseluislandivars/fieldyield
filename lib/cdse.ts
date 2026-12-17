@@ -5,6 +5,14 @@ import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { CDSE_S3_BUCKET, CDSE_S3_ENDPOINT, CDSE_STAC_SEARCH } from "@/lib/hosts";
 import { buildCroppedCodestream, readJp2Index, tilesForWindow, walkTileParts, type TilePart } from "@/lib/jp2";
 import { keepNewestBaseline, medianMsavi, sceneGeneration, type SceneStats } from "@/lib/planting";
+import {
+  DEFAULT_VEGETATION_INDEX,
+  bandsForIndex,
+  indexAtPixel,
+  reflectanceFromDigitalNumber,
+  type VegetationBand,
+  type VegetationIndex,
+} from "@/lib/vegetation";
 
 const SCALE = 0.0001;
 const HEADER_BYTES = 262_144;
@@ -27,6 +35,8 @@ export type CdseScene = {
   cloud: number;
   red: string;
   nir: string;
+  blue?: string;
+  green?: string;
   offset: number;
   grid: SceneGrid;
   scl?: string;
@@ -61,7 +71,7 @@ export function eodataObjectKey(href: string): string | null {
 }
 
 /** Yield search. `tileCloudCap` is the permissive tile filter. Same-day choice happens after the field mask. */
-export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], tileCloudCap: number): Promise<CdseScene[]> {
+export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], tileCloudCap: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX): Promise<CdseScene[]> {
   const body = {
     collections: ["sentinel-2-l2a"],
     intersects: { type: "Polygon", coordinates: [ring] },
@@ -76,11 +86,15 @@ export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], til
     const cloud = feature.properties?.["eo:cloud_cover"];
     const red = feature.assets?.B04_10m;
     const nir = feature.assets?.B08_10m;
+    const blue = feature.assets?.B02_10m;
+    const green = feature.assets?.B03_10m;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > tileCloudCap) continue;
-    if (!red?.href || !nir?.href || !eodataObjectKey(red.href) || !eodataObjectKey(nir.href)) continue;
-    const grid = gridOf(red);
-    const nirGrid = gridOf(nir);
-    if (!grid || !nirGrid || !sameGrid(grid, nirGrid)) continue;
+    const needed = bandsForIndex(index);
+    const assets = { blue, green, red, nir };
+    if (needed.some((band) => !assets[band]?.href || !eodataObjectKey(assets[band]?.href ?? ""))) continue;
+    const grids = needed.map((band) => gridOf(assets[band] ?? {}));
+    const grid = grids[0];
+    if (!grid || grids.some((item) => !item || !sameGrid(grid, item))) continue;
     const sclAsset = feature.assets?.SCL_20m ?? feature.assets?.SCL;
     let scl: string | undefined;
     let sclGrid: SceneGrid | undefined;
@@ -91,8 +105,20 @@ export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], til
         sclGrid = classified;
       }
     }
-    const offset = cdseReflectanceOffset(feature.id ?? "", rasterOffset(red));
-    scenes.push({ date, cloud, red: red.href, nir: nir.href, offset, grid, scl, sclGrid });
+    const offsetAsset = red ?? green ?? nir ?? blue;
+    const offset = cdseReflectanceOffset(feature.id ?? "", rasterOffset(offsetAsset ?? {}));
+    scenes.push({
+      date,
+      cloud,
+      red: red?.href ?? "",
+      nir: nir?.href ?? "",
+      blue: blue?.href,
+      green: green?.href,
+      offset,
+      grid,
+      scl,
+      sclGrid,
+    });
   }
   return scenes.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -156,6 +182,7 @@ export type FieldSample = { scl: number | null; ndvi: number | null };
 export async function readCdseFieldSamples(
   scene: CdseScene,
   ring: LngLat[],
+  index: VegetationIndex = DEFAULT_VEGETATION_INDEX,
 ): Promise<{ samples: FieldSample[]; hasScl: boolean }> {
   const keys = credentials();
   if (!keys) {
@@ -176,16 +203,24 @@ export async function readCdseFieldSamples(
     const hasScl = Boolean(scene.scl && scene.sclGrid);
     const sclWindow = hasScl && scene.sclGrid ? pixelWindow(scene.sclGrid, projectRing(ring, scene.sclGrid.epsg)) : null;
     try {
-      const [red, nir, scl] = await Promise.all([
-        readBand(client, scene.red, window),
-        readBand(client, scene.nir, window),
-        scene.scl && sclWindow ? readBand(client, scene.scl, sclWindow) : Promise.resolve(null),
-      ]);
-      if (!red || !nir || red.width !== nir.width || red.height !== nir.height || red.originCol !== nir.originCol || red.originRow !== nir.originRow) {
+      const needed = bandsForIndex(index);
+      const hrefs: Record<VegetationBand, string | undefined> = { blue: scene.blue, green: scene.green, red: scene.red, nir: scene.nir };
+      const loaded = await Promise.all(needed.map(async (band) => {
+        const href = hrefs[band];
+        if (!href) throw new Error("scene");
+        return [band, await readBand(client, href, window)] as const;
+      }));
+      const bands = Object.fromEntries(loaded) as Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null>>;
+      const reference = bands[needed[0] ?? "red"];
+      if (!reference || needed.some((band) => {
+        const item = bands[band];
+        return !item || item.width !== reference.width || item.height !== reference.height || item.originCol !== reference.originCol || item.originRow !== reference.originRow;
+      })) {
         throw new Error("scene");
       }
+      const scl = scene.scl && sclWindow ? await readBand(client, scene.scl, sclWindow) : null;
       if (hasScl && !scl) throw new Error("scene");
-      return { samples: fieldSamplesOnGrid(red, nir, scl, scene, projected, window), hasScl: Boolean(scl) };
+      return { samples: fieldSamplesOnGrid(bands, scl, scene, projected, window, index), hasScl: Boolean(scl) };
     } catch (error) {
       throw asReadError(error);
     }
@@ -193,12 +228,12 @@ export async function readCdseFieldSamples(
 }
 
 function fieldSamplesOnGrid(
-  redBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number },
-  nirBand: { samples: ArrayLike<number> },
+  bands: Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null>>,
   sclBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null,
   scene: CdseScene,
   projected: LngLat[],
   window: PixelWindow,
+  index: VegetationIndex,
 ): FieldSample[] {
   const nativeW = window.right - window.left;
   const nativeH = window.bottom - window.top;
@@ -213,8 +248,11 @@ function fieldSamplesOnGrid(
       const x = scene.grid.minX + (srcCol / scene.grid.width) * (scene.grid.maxX - scene.grid.minX);
       const y = scene.grid.maxY - (srcRow / scene.grid.height) * (scene.grid.maxY - scene.grid.minY);
       if (!pointInRing(x, y, projected)) continue;
-      const redDn = bilinear(redBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow);
-      const nirDn = bilinear(nirBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow);
+      const sample = (band: VegetationBand) => {
+        const item = bands[band];
+        if (!item) return null;
+        return reflectanceFromDigitalNumber(bilinear(item.samples, item.width, item.height, srcCol - item.originCol, srcRow - item.originRow), scene.offset);
+      };
       let scl: number | null = null;
       if (sclBand && scene.sclGrid) {
         const sclCol = Math.floor((((x - scene.sclGrid.minX) / (scene.sclGrid.maxX - scene.sclGrid.minX)) * scene.sclGrid.width) - sclBand.originCol);
@@ -224,7 +262,10 @@ function fieldSamplesOnGrid(
           : Number(sclBand.samples[sclRow * sclBand.width + sclCol]);
         scl = value != null && Number.isFinite(value) ? value : null;
       }
-      samples.push({ scl, ndvi: ndviFromDigitalNumber(redDn, nirDn, scene.offset) });
+      samples.push({
+        scl,
+        ndvi: indexAtPixel(index, { scl, blue: sample("blue"), green: sample("green"), red: sample("red"), nir: sample("nir") }),
+      });
     }
   }
   return samples;
@@ -543,7 +584,7 @@ type StacAsset = {
 type StacFeature = {
   id?: string;
   properties?: { datetime?: string; "eo:cloud_cover"?: number; "s2:processing_baseline"?: number | string };
-  assets?: { B04_10m?: StacAsset; B08_10m?: StacAsset; SCL_20m?: StacAsset; SCL?: StacAsset };
+  assets?: { B02_10m?: StacAsset; B03_10m?: StacAsset; B04_10m?: StacAsset; B08_10m?: StacAsset; SCL_20m?: StacAsset; SCL?: StacAsset };
 };
 
 async function stacPages(body: unknown): Promise<StacFeature[]> {

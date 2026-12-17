@@ -5,6 +5,7 @@ import type { SceneCache } from "@/lib/planting";
 import { sampleSeasons } from "@/lib/sample";
 import { fetchSeasonObservations, resolvePlantingDates, type SeasonProgress } from "@/lib/sentinel";
 import { estimateFromObservations, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
+import { parseVegetationIndex, type VegetationIndex } from "@/lib/vegetation";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -89,7 +90,7 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
   const windows = windowsFromPlantings(plantings, input.seasonDays, targetYear);
   const fetched = await Promise.all(
     windows.map(async (window) => {
-      const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache, onProgress);
+      const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache, onProgress, input.vegetationIndex);
       return { window, ...result };
     }),
   );
@@ -108,11 +109,13 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     seasons,
     harvestedYieldsLbsPerAcre: input.yields,
     yieldDefault: input.yieldDefault,
+    vegetationIndex: input.vegetationIndex,
     todayDaysAfterPlanting: daysBetween(plantingDate, chicagoToday()),
   });
   return {
     dataSource,
     sampleReason: dataSource === "sample" ? "Sample data. Not this field." : null,
+    vegetationIndex: input.vegetationIndex,
     plantingDate,
     plantingDates: plantings,
     seasonDays: input.seasonDays,
@@ -150,7 +153,9 @@ function parseBody(body: unknown) {
   );
   const yields = parseYields(record.yields, priorYears);
   const yieldDefault = parseYieldDefault(record.yieldDefault);
-  return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears, yieldDefault };
+  const vegetationIndex = parseVegetationIndex(record.vegetationIndex);
+  if (!vegetationIndex) throw new UserError("Choose Canopeo, ExG, GNDVI, or NDVI.");
+  return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears, yieldDefault, vegetationIndex };
 }
 
 type YieldRequest = ReturnType<typeof parseBody>;
