@@ -84,10 +84,12 @@ describe("NDVI PNG export", () => {
     expect(component).toMatch(/className="chart-heading"[\s\S]*<h2>\{indexLabel\}<\/h2>[\s\S]*<button/);
     expect(component).toContain("ndviDownloadButton()");
     expect(component).toContain("downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex), ndviPngPixelSize(chart))");
-    expect(ndviPngFilename(2026, "canopeo")).toBe("fieldyield-canopeo-2026.png");
+    expect(ndviPngFilename(2026, "canopeo")).toBe("fieldyield-canopy-cover-2026.png");
+    expect(ndviPngFilename(2026, "mtci")).toBe("fieldyield-mtci-2026.png");
     expect(ndviPngFilename(2026, "exg")).toBe("fieldyield-exg-2026.png");
     expect(ndviPngFilename(2026, "gndvi")).toBe("fieldyield-gndvi-2026.png");
-    expect(renderNdviPngSvg(buildNdviChart([curve(2026, "current", [0, 0.4])], 150, "Canopeo"))).toContain(">Canopeo</text>");
+    expect(renderNdviPngSvg(buildNdviChart([curve(2026, "current", [0, 0.4])], 150, "Canopy Cover"))).toContain(">Canopy Cover</text>");
+    expect(renderNdviPngSvg(buildNdviChart([curve(2026, "current", [0, 2.4])], 150, "MTCI"))).toContain(">MTCI</text>");
     expect(styles).toMatch(/\.chart-download\s*\{[^}]*border-radius:\s*999px/);
     expect(component).not.toMatch(/unitless/i);
     expect(styles).not.toMatch(/unitless/i);

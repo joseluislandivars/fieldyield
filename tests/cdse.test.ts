@@ -27,6 +27,10 @@ describe("Copernicus keys", () => {
   it("accepts only Sentinel-2 eodata band keys", () => {
     expect(eodataObjectKey(`s3://eodata/${RED_KEY}`)).toBe(RED_KEY);
     expect(eodataObjectKey(`s3://eodata/${RED_KEY.replace("B04", "B08")}`)).toBe(RED_KEY.replace("B04", "B08"));
+    expect(eodataObjectKey(`s3://eodata/${RED_KEY.replace("R10m/T14RPR_20220322T170001_B04_10m.jp2", "R20m/T14RPR_20220322T170001_B05_20m.jp2")}`)).toBe(RED_KEY.replace("R10m/T14RPR_20220322T170001_B04_10m.jp2", "R20m/T14RPR_20220322T170001_B05_20m.jp2"));
+    expect(eodataObjectKey(`s3://eodata/${RED_KEY.replace("R10m/T14RPR_20220322T170001_B04_10m.jp2", "R20m/T14RPR_20220322T170001_B06_20m.jp2")}`)).toBe(RED_KEY.replace("R10m/T14RPR_20220322T170001_B04_10m.jp2", "R20m/T14RPR_20220322T170001_B06_20m.jp2"));
+    expect(eodataObjectKey(`s3://eodata/${RED_KEY.replace("B04", "B02")}`)).toBe(RED_KEY.replace("B04", "B02"));
+    expect(eodataObjectKey(`s3://eodata/${RED_KEY.replace("B04", "B03")}`)).toBe(RED_KEY.replace("B04", "B03"));
     const sclKey = RED_KEY.replace("R10m/T14RPR_20220322T170001_B04_10m.jp2", "R20m/T14RPR_20220322T170001_SCL_20m.jp2");
     expect(eodataObjectKey(`s3://eodata/${sclKey}`)).toBe(sclKey);
     expect(eodataObjectKey("https://download.dataspace.copernicus.eu/odata/v1/Products")).toBeNull();

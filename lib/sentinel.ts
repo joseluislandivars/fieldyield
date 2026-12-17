@@ -21,8 +21,10 @@ import {
 import {
   DEFAULT_VEGETATION_INDEX,
   bandsForIndex,
+  coarseBandsForIndex,
   indexAtPixel,
   reflectanceFromDigitalNumber,
+  type VegetationBand,
   type VegetationIndex,
 } from "@/lib/vegetation";
 import type { Observation } from "@/lib/yield";
@@ -44,6 +46,8 @@ type Scene = {
   nir: string;
   blue?: string;
   green?: string;
+  rededge1?: string;
+  rededge2?: string;
   scl?: string;
   /** Added to DN × 0.0001. Collection 1 needs −0.1. The older COGs already removed it. */
   offset: number;
@@ -372,12 +376,14 @@ type EarthFeature = {
     green?: { href?: string; "raster:bands"?: { offset?: number }[] };
     red?: { href?: string; "raster:bands"?: { offset?: number }[] };
     nir?: { href?: string };
+    rededge1?: { href?: string };
+    rededge2?: { href?: string };
     scl?: { href?: string };
   };
 };
 
-function hrefsForIndex(index: VegetationIndex, hrefs: { blue?: string; green?: string; red?: string; nir?: string }): boolean {
-  return bandsForIndex(index).every((band) => {
+function hrefsForIndex(index: VegetationIndex, hrefs: Partial<Record<VegetationBand, string | undefined>>): boolean {
+  return [...bandsForIndex(index), ...coarseBandsForIndex(index)].every((band) => {
     const href = hrefs[band];
     return Boolean(href && isCogHref(href));
   });
@@ -476,6 +482,8 @@ async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: 
         nir: scene.nir,
         blue: scene.blue,
         green: scene.green,
+        rededge1: scene.rededge1,
+        rededge2: scene.rededge2,
         scl: scene.scl,
         offset: scene.offset,
         grid: scene.grid,
@@ -513,6 +521,8 @@ async function searchCollection(
         "assets.green.href",
         "assets.red.href",
         "assets.nir.href",
+        "assets.rededge1.href",
+        "assets.rededge2.href",
         "assets.scl.href",
         "assets.red.raster:bands",
         "assets.green.raster:bands",
@@ -528,10 +538,12 @@ async function searchCollection(
     const nir = feature.assets?.nir?.href;
     const blue = feature.assets?.blue?.href;
     const green = feature.assets?.green?.href;
+    const rededge1 = feature.assets?.rededge1?.href;
+    const rededge2 = feature.assets?.rededge2?.href;
     const sclHref = feature.assets?.scl?.href;
     const stacOffset = feature.assets?.red?.["raster:bands"]?.[0]?.offset ?? feature.assets?.green?.["raster:bands"]?.[0]?.offset;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cap) continue;
-    if (!hrefsForIndex(index, { blue, green, red, nir })) continue;
+    if (!hrefsForIndex(index, { blue, green, red, nir, rededge1, rededge2 })) continue;
     const scl = sclHref && isCogHref(sclHref) ? sclHref : undefined;
     if (!scl && cloud > cloudPercent) continue;
     scenes.push({
@@ -542,6 +554,8 @@ async function searchCollection(
       nir: nir ?? "",
       blue: blue && isCogHref(blue) ? blue : undefined,
       green: green && isCogHref(green) ? green : undefined,
+      rededge1: rededge1 && isCogHref(rededge1) ? rededge1 : undefined,
+      rededge2: rededge2 && isCogHref(rededge2) ? rededge2 : undefined,
       scl,
       offset: reflectanceOffset(collection, typeof stacOffset === "number" ? stacOffset : null),
     });
@@ -556,6 +570,8 @@ async function readEarthFieldSamples(scene: Scene, ring: LngLat[], index: Vegeta
     green: scene.green,
     red: isCogHref(scene.red) ? scene.red : undefined,
     nir: isCogHref(scene.nir) ? scene.nir : undefined,
+    rededge1: scene.rededge1,
+    rededge2: scene.rededge2,
   };
   if (!hrefsForIndex(index, hrefs)) throw new Error("scene");
   const sclHref = scene.scl && isCogHref(scene.scl) ? scene.scl : null;
@@ -611,6 +627,33 @@ async function readEarthFieldSamples(scene: Scene, ring: LngLat[], index: Vegeta
     sclSamples = await readWindow(sclImage, sclWindow.left, sclWindow.top, sclWindow.right, sclWindow.bottom, sclW, sclH, "nearest");
     sclFrame = rasterFrame(sclGrid, sclWindow, sclW, sclH);
   }
+  const coarse: Partial<Record<VegetationBand, { samples: ArrayLike<number>; frame: RasterFrame }>> = {};
+  for (const band of coarseBandsForIndex(index)) {
+    const href = hrefs[band];
+    if (!href) throw new Error("scene");
+    const image = await openImage(href);
+    const box = image.getBoundingBox();
+    const coarseGrid = {
+      epsg,
+      minX: box[0] ?? 0,
+      minY: box[1] ?? 0,
+      maxX: box[2] ?? 0,
+      maxY: box[3] ?? 0,
+      width: image.getWidth(),
+      height: image.getHeight(),
+    };
+    const coarseWindow = pixelWindow(coarseGrid, projected);
+    if (!coarseWindow) return { samples: [], hasScl: Boolean(sclFrame) };
+    const coarseNativeW = coarseWindow.right - coarseWindow.left;
+    const coarseNativeH = coarseWindow.bottom - coarseWindow.top;
+    const coarseScale = Math.min(1, FIELD_SAMPLE_LONG_SIDE / Math.max(coarseNativeW, coarseNativeH));
+    const coarseW = Math.max(1, Math.round(coarseNativeW * coarseScale));
+    const coarseH = Math.max(1, Math.round(coarseNativeH * coarseScale));
+    coarse[band] = {
+      samples: await readWindow(image, coarseWindow.left, coarseWindow.top, coarseWindow.right, coarseWindow.bottom, coarseW, coarseH, "nearest"),
+      frame: rasterFrame(coarseGrid, coarseWindow, coarseW, coarseH),
+    };
+  }
   const samples: FieldSample[] = [];
   for (let row = 0; row < outH; row += 1) {
     for (let col = 0; col < outW; col += 1) {
@@ -629,6 +672,8 @@ async function readEarthFieldSamples(scene: Scene, ring: LngLat[], index: Vegeta
           green: rasters.green ? reflectanceFromDigitalNumber(Number(rasters.green[sampleIndex]), scene.offset) : null,
           red: rasters.red ? reflectanceFromDigitalNumber(Number(rasters.red[sampleIndex]), scene.offset) : null,
           nir: rasters.nir ? reflectanceFromDigitalNumber(Number(rasters.nir[sampleIndex]), scene.offset) : null,
+          rededge1: coarse.rededge1 ? reflectanceFromDigitalNumber(coarseValue(coarse.rededge1.samples, coarse.rededge1.frame, x, y) ?? Number.NaN, scene.offset) : null,
+          rededge2: coarse.rededge2 ? reflectanceFromDigitalNumber(coarseValue(coarse.rededge2.samples, coarse.rededge2.frame, x, y) ?? Number.NaN, scene.offset) : null,
         }),
       });
     }
@@ -653,6 +698,11 @@ function rasterFrame(
 }
 
 function sclValue(samples: ArrayLike<number>, frame: RasterFrame, x: number, y: number): number | null {
+  return coarseValue(samples, frame, x, y);
+}
+
+/** 20 m value under this 10 m pixel center, using the same cell as SCL. */
+function coarseValue(samples: ArrayLike<number>, frame: RasterFrame, x: number, y: number): number | null {
   const { col, row } = sclPixelIndex(x, y, frame);
   if (col < 0 || row < 0 || col >= frame.width || row >= frame.height) return null;
   const value = Number(samples[row * frame.width + col]);

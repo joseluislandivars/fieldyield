@@ -1,18 +1,19 @@
 /** Vegetation indexes from Sentinel-2 surface reflectance. NDVI is the default. */
 
-export const VEGETATION_INDEXES = ["canopeo", "exg", "gndvi", "ndvi"] as const;
+export const VEGETATION_INDEXES = ["canopeo", "exg", "gndvi", "ndvi", "mtci"] as const;
 
 export type VegetationIndex = (typeof VEGETATION_INDEXES)[number];
 
-export type VegetationBand = "blue" | "green" | "red" | "nir";
+export type VegetationBand = "blue" | "green" | "red" | "nir" | "rededge1" | "rededge2";
 
 export const DEFAULT_VEGETATION_INDEX: VegetationIndex = "ndvi";
 
 export const VEGETATION_INDEX_LABELS: Record<VegetationIndex, string> = {
-  canopeo: "Canopeo",
+  canopeo: "Canopy Cover",
   exg: "ExG",
   gndvi: "GNDVI",
   ndvi: "NDVI",
+  mtci: "MTCI",
 };
 
 const REFLECTANCE_SCALE = 0.0001;
@@ -23,6 +24,8 @@ export type PixelReflectance = {
   green: number | null;
   red: number | null;
   nir: number | null;
+  rededge1: number | null;
+  rededge2: number | null;
 };
 
 /** One choice at a time. Choosing an index replaces the previous one. */
@@ -44,16 +47,23 @@ export function vegetationIndexLabel(index: VegetationIndex): string {
 export function bandsForIndex(index: VegetationIndex): VegetationBand[] {
   if (index === "canopeo" || index === "exg") return ["blue", "green", "red"];
   if (index === "gndvi") return ["green", "nir"];
+  if (index === "mtci") return ["red"];
   return ["red", "nir"];
 }
 
-/** Canopeo, GNDVI, and NDVI stay inside 0 to 1. ExG stays at or above 0. */
+/** 20 m bands resampled onto the 10 m grid the same way as SCL. */
+export function coarseBandsForIndex(index: VegetationIndex): VegetationBand[] {
+  if (index === "mtci") return ["rededge1", "rededge2"];
+  return [];
+}
+
+/** Canopy Cover, GNDVI, and NDVI stay inside 0 to 1. ExG and MTCI stay at or above 0. */
 export function vegetationClamp(index: VegetationIndex): "unit" | "nonnegative" {
-  return index === "exg" ? "nonnegative" : "unit";
+  return index === "exg" || index === "mtci" ? "nonnegative" : "unit";
 }
 
 export function vegetationPngSlug(index: VegetationIndex): string {
-  return index;
+  return index === "canopeo" ? "canopy-cover" : index;
 }
 
 /** Digital number × 0.0001, plus the collection offset once. A zero DN is empty. */
@@ -83,6 +93,15 @@ export function gndviPixel(nir: number, green: number): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/** MTCI = (B06 − B05) / (B05 − B04). A denominator under 1e-6 is left out. */
+export function mtciPixel(red: number, rededge1: number, rededge2: number): number | null {
+  if (!Number.isFinite(red) || !Number.isFinite(rededge1) || !Number.isFinite(rededge2)) return null;
+  const denom = rededge1 - red;
+  if (Math.abs(denom) < 1e-6) return null;
+  const value = (rededge2 - rededge1) / denom;
+  return Number.isFinite(value) ? value : null;
+}
+
 export function ndviPixel(nir: number, red: number): number | null {
   const denom = nir + red;
   if (!Number.isFinite(nir) || !Number.isFinite(red) || !Number.isFinite(denom) || denom === 0) return null;
@@ -103,6 +122,10 @@ export function indexAtPixel(index: VegetationIndex, pixel: PixelReflectance): n
   if (index === "gndvi") {
     if (pixel.nir == null || pixel.green == null) return null;
     return gndviPixel(pixel.nir, pixel.green);
+  }
+  if (index === "mtci") {
+    if (pixel.red == null || pixel.rededge1 == null || pixel.rededge2 == null) return null;
+    return mtciPixel(pixel.red, pixel.rededge1, pixel.rededge2);
   }
   if (pixel.nir == null || pixel.red == null) return null;
   return ndviPixel(pixel.nir, pixel.red);

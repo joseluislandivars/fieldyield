@@ -8,6 +8,7 @@ import { keepNewestBaseline, medianMsavi, sceneGeneration, type SceneStats } fro
 import {
   DEFAULT_VEGETATION_INDEX,
   bandsForIndex,
+  coarseBandsForIndex,
   indexAtPixel,
   reflectanceFromDigitalNumber,
   type VegetationBand,
@@ -37,6 +38,10 @@ export type CdseScene = {
   nir: string;
   blue?: string;
   green?: string;
+  rededge1?: string;
+  rededge2?: string;
+  rededge1Grid?: SceneGrid;
+  rededge2Grid?: SceneGrid;
   offset: number;
   grid: SceneGrid;
   scl?: string;
@@ -66,7 +71,7 @@ export function eodataObjectKey(href: string): string | null {
   if (!href.startsWith("s3://eodata/")) return null;
   const key = href.slice("s3://eodata/".length).split("?")[0] ?? "";
   if (key.length === 0 || key.length > 700 || key.split("/").includes("..")) return null;
-  if (!/^Sentinel-2\/MSI\/L2A(?:_N\d{4})?\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9._/-]+_(?:B(?:04|08)_10m|SCL_20m)\.jp2$/.test(key)) return null;
+  if (!/^Sentinel-2\/MSI\/L2A(?:_N\d{4})?\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9._/-]+_(?:B0[2348]_10m|B0[56]_20m|SCL_20m)\.jp2$/.test(key)) return null;
   return key;
 }
 
@@ -88,13 +93,23 @@ export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], til
     const nir = feature.assets?.B08_10m;
     const blue = feature.assets?.B02_10m;
     const green = feature.assets?.B03_10m;
+    const rededge1 = feature.assets?.B05_20m;
+    const rededge2 = feature.assets?.B06_20m;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > tileCloudCap) continue;
     const needed = bandsForIndex(index);
-    const assets = { blue, green, red, nir };
+    const assets: Partial<Record<VegetationBand, StacAsset | undefined>> = { blue, green, red, nir };
     if (needed.some((band) => !assets[band]?.href || !eodataObjectKey(assets[band]?.href ?? ""))) continue;
     const grids = needed.map((band) => gridOf(assets[band] ?? {}));
     const grid = grids[0];
     if (!grid || grids.some((item) => !item || !sameGrid(grid, item))) continue;
+    const coarse = coarseBandsForIndex(index);
+    const coarseAssets = { rededge1, rededge2 };
+    if (coarse.some((band) => {
+      const asset = band === "rededge1" ? coarseAssets.rededge1 : coarseAssets.rededge2;
+      return !asset?.href || !eodataObjectKey(asset.href) || !gridOf(asset);
+    })) continue;
+    const rededge1Grid = rededge1 ? gridOf(rededge1) ?? undefined : undefined;
+    const rededge2Grid = rededge2 ? gridOf(rededge2) ?? undefined : undefined;
     const sclAsset = feature.assets?.SCL_20m ?? feature.assets?.SCL;
     let scl: string | undefined;
     let sclGrid: SceneGrid | undefined;
@@ -114,6 +129,10 @@ export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], til
       nir: nir?.href ?? "",
       blue: blue?.href,
       green: green?.href,
+      rededge1: rededge1?.href,
+      rededge2: rededge2?.href,
+      rededge1Grid,
+      rededge2Grid,
       offset,
       grid,
       scl,
@@ -204,7 +223,7 @@ export async function readCdseFieldSamples(
     const sclWindow = hasScl && scene.sclGrid ? pixelWindow(scene.sclGrid, projectRing(ring, scene.sclGrid.epsg)) : null;
     try {
       const needed = bandsForIndex(index);
-      const hrefs: Record<VegetationBand, string | undefined> = { blue: scene.blue, green: scene.green, red: scene.red, nir: scene.nir };
+      const hrefs: Partial<Record<VegetationBand, string | undefined>> = { blue: scene.blue, green: scene.green, red: scene.red, nir: scene.nir };
       const loaded = await Promise.all(needed.map(async (band) => {
         const href = hrefs[band];
         if (!href) throw new Error("scene");
@@ -220,7 +239,18 @@ export async function readCdseFieldSamples(
       }
       const scl = scene.scl && sclWindow ? await readBand(client, scene.scl, sclWindow) : null;
       if (hasScl && !scl) throw new Error("scene");
-      return { samples: fieldSamplesOnGrid(bands, scl, scene, projected, window, index), hasScl: Boolean(scl) };
+      const coarse: Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number }>> = {};
+      for (const band of coarseBandsForIndex(index)) {
+        const href = band === "rededge1" ? scene.rededge1 : scene.rededge2;
+        const coarseGrid = band === "rededge1" ? scene.rededge1Grid : scene.rededge2Grid;
+        if (!href || !coarseGrid) throw new Error("scene");
+        const coarseWindow = pixelWindow(coarseGrid, projectRing(ring, coarseGrid.epsg));
+        if (!coarseWindow) return { samples: [], hasScl: Boolean(scl) };
+        const loadedBand = await readBand(client, href, coarseWindow);
+        if (!loadedBand) throw new Error("scene");
+        coarse[band] = loadedBand;
+      }
+      return { samples: fieldSamplesOnGrid(bands, scl, coarse, scene, projected, window, index), hasScl: Boolean(scl) };
     } catch (error) {
       throw asReadError(error);
     }
@@ -230,6 +260,7 @@ export async function readCdseFieldSamples(
 function fieldSamplesOnGrid(
   bands: Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null>>,
   sclBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null,
+  coarse: Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number }>>,
   scene: CdseScene,
   projected: LngLat[],
   window: PixelWindow,
@@ -262,9 +293,25 @@ function fieldSamplesOnGrid(
           : Number(sclBand.samples[sclRow * sclBand.width + sclCol]);
         scl = value != null && Number.isFinite(value) ? value : null;
       }
+      const coarseSample = (band: VegetationBand, grid: SceneGrid | undefined) => {
+        const item = coarse[band];
+        if (!item || !grid) return null;
+        const col = Math.floor((((x - grid.minX) / (grid.maxX - grid.minX)) * grid.width) - item.originCol);
+        const row = Math.floor((((grid.maxY - y) / (grid.maxY - grid.minY)) * grid.height) - item.originRow);
+        if (col < 0 || row < 0 || col >= item.width || row >= item.height) return null;
+        return reflectanceFromDigitalNumber(Number(item.samples[row * item.width + col]), scene.offset);
+      };
       samples.push({
         scl,
-        ndvi: indexAtPixel(index, { scl, blue: sample("blue"), green: sample("green"), red: sample("red"), nir: sample("nir") }),
+        ndvi: indexAtPixel(index, {
+          scl,
+          blue: sample("blue"),
+          green: sample("green"),
+          red: sample("red"),
+          nir: sample("nir"),
+          rededge1: coarseSample("rededge1", scene.rededge1Grid),
+          rededge2: coarseSample("rededge2", scene.rededge2Grid),
+        }),
       });
     }
   }
@@ -584,7 +631,7 @@ type StacAsset = {
 type StacFeature = {
   id?: string;
   properties?: { datetime?: string; "eo:cloud_cover"?: number; "s2:processing_baseline"?: number | string };
-  assets?: { B02_10m?: StacAsset; B03_10m?: StacAsset; B04_10m?: StacAsset; B08_10m?: StacAsset; SCL_20m?: StacAsset; SCL?: StacAsset };
+  assets?: { B02_10m?: StacAsset; B03_10m?: StacAsset; B04_10m?: StacAsset; B05_20m?: StacAsset; B06_20m?: StacAsset; B08_10m?: StacAsset; SCL_20m?: StacAsset; SCL?: StacAsset };
 };
 
 async function stacPages(body: unknown): Promise<StacFeature[]> {

@@ -49,13 +49,14 @@ export function fitLogNormalNdvi(points: readonly Point[], clamp: LogNormalClamp
     if (positive.length < MIN_POSITIVE_DAYS) return fallbackFit(samples, clamp);
     const loss = (parameters: LogNormalParameters) => clampedError(samples, parameters, clamp);
     const peak = positive.reduce((highest, point) => Math.max(highest, point.y), 0);
-    const a0 = clampRange(peak, LOG_NORMAL_A_MIN, LOG_NORMAL_A_MAX);
-    let best = projectParameters({ a: a0, x0: LOG_NORMAL_X0_STARTS[0], b: LOG_NORMAL_B_STARTS[0] });
+    const amplitudeMax = clamp === "nonnegative" ? Math.max(LOG_NORMAL_A_MAX, peak) : LOG_NORMAL_A_MAX;
+    const a0 = clampRange(peak, LOG_NORMAL_A_MIN, amplitudeMax);
+    let best = projectParameters({ a: a0, x0: LOG_NORMAL_X0_STARTS[0], b: LOG_NORMAL_B_STARTS[0] }, amplitudeMax);
     let bestLoss = loss(best);
     for (const x0 of LOG_NORMAL_X0_STARTS) {
       for (const b of LOG_NORMAL_B_STARTS) {
-        const start = projectParameters({ a: a0, x0, b });
-        const refined = refineParameters(start, loss);
+        const start = projectParameters({ a: a0, x0, b }, amplitudeMax);
+        const refined = refineParameters(start, loss, amplitudeMax);
         const chosen = loss(refined) <= loss(start) ? refined : start;
         const value = loss(chosen);
         if (value < bestLoss) {
@@ -119,8 +120,8 @@ function determination(samples: readonly Point[], predict: (day: number) => numb
   return Number.isFinite(r2) ? r2 : null;
 }
 
-function refineParameters(start: LogNormalParameters, loss: (parameters: LogNormalParameters) => number): LogNormalParameters {
-  let current = projectParameters(start);
+function refineParameters(start: LogNormalParameters, loss: (parameters: LogNormalParameters) => number, amplitudeMax = LOG_NORMAL_A_MAX): LogNormalParameters {
+  let current = projectParameters(start, amplitudeMax);
   let best = loss(current);
   let steps = [0.25, 20, 0.3];
   const minimums = [1e-5, 1e-3, 1e-5];
@@ -132,7 +133,7 @@ function refineParameters(start: LogNormalParameters, loss: (parameters: LogNorm
       for (let hop = 0; hop < 40; hop += 1) {
         let walked = false;
         for (const sign of [1, -1]) {
-          const trial = shift(current, dim, sign * step);
+          const trial = shift(current, dim, sign * step, amplitudeMax);
           const value = loss(trial);
           if (value < best - 1e-14) {
             current = trial;
@@ -150,15 +151,15 @@ function refineParameters(start: LogNormalParameters, loss: (parameters: LogNorm
   return current;
 }
 
-function shift(parameters: LogNormalParameters, dim: number, amount: number): LogNormalParameters {
-  if (dim === 0) return projectParameters({ ...parameters, a: parameters.a + amount });
-  if (dim === 1) return projectParameters({ ...parameters, x0: parameters.x0 + amount });
-  return projectParameters({ ...parameters, b: parameters.b + amount });
+function shift(parameters: LogNormalParameters, dim: number, amount: number, amplitudeMax: number): LogNormalParameters {
+  if (dim === 0) return projectParameters({ ...parameters, a: parameters.a + amount }, amplitudeMax);
+  if (dim === 1) return projectParameters({ ...parameters, x0: parameters.x0 + amount }, amplitudeMax);
+  return projectParameters({ ...parameters, b: parameters.b + amount }, amplitudeMax);
 }
 
-function projectParameters(parameters: LogNormalParameters): LogNormalParameters {
+function projectParameters(parameters: LogNormalParameters, amplitudeMax = LOG_NORMAL_A_MAX): LogNormalParameters {
   return {
-    a: clampRange(parameters.a, LOG_NORMAL_A_MIN, LOG_NORMAL_A_MAX),
+    a: clampRange(parameters.a, LOG_NORMAL_A_MIN, amplitudeMax),
     x0: clampRange(parameters.x0, LOG_NORMAL_X0_MIN, LOG_NORMAL_X0_MAX),
     b: clampRange(parameters.b, LOG_NORMAL_B_MIN, LOG_NORMAL_B_MAX),
   };

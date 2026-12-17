@@ -154,7 +154,7 @@ function parseBody(body: unknown) {
   const yields = parseYields(record.yields, priorYears);
   const yieldDefault = parseYieldDefault(record.yieldDefault);
   const vegetationIndex = parseVegetationIndex(record.vegetationIndex);
-  if (!vegetationIndex) throw new UserError("Choose Canopeo, ExG, GNDVI, or NDVI.");
+  if (!vegetationIndex) throw new UserError("Choose Canopy Cover, ExG, GNDVI, NDVI, or MTCI.");
   return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears, yieldDefault, vegetationIndex };
 }
 

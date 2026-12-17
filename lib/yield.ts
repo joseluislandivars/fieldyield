@@ -22,7 +22,7 @@ export function clampModeledNdvi(value: number): number | null {
   return clampModeledIndex(value, "ndvi");
 }
 
-/** Canopeo, GNDVI, and NDVI stay inside 0 to 1. ExG stays at or above 0. */
+/** Canopy Cover, GNDVI, and NDVI stay inside 0 to 1. ExG and MTCI stay at or above 0. */
 export function clampModeledIndex(value: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX): number | null {
   if (!Number.isFinite(value)) return null;
   if (value < 0) return 0;

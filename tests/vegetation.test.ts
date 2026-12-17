@@ -6,7 +6,9 @@ import {
   DEFAULT_VEGETATION_INDEX,
   VEGETATION_INDEXES,
   bandsForIndex,
+  coarseBandsForIndex,
   canopeoPixel,
+  mtciPixel,
   chooseVegetationIndex,
   exgPixel,
   gndviPixel,
@@ -20,18 +22,24 @@ import {
 } from "@/lib/vegetation";
 
 describe("vegetation indexes", () => {
-  it("computes Canopeo, ExG, GNDVI, and NDVI from surface reflectance", () => {
+  it("computes Canopy Cover, ExG, GNDVI, NDVI, and MTCI from surface reflectance", () => {
     expect(canopeoPixel(0.05, 0.2, 0.04)).toBe(1);
     expect(canopeoPixel(0.2, 0.2, 0.2)).toBe(0);
     expect(canopeoPixel(0.25, 0.12, 0.05)).toBe(0);
     expect(exgPixel(0.1, 0.25, 0.08)).toBeCloseTo(0.32, 8);
     expect(gndviPixel(0.4, 0.2)).toBeCloseTo((0.4 - 0.2) / (0.4 + 0.2), 8);
     expect(ndviPixel(0.45, 0.15)).toBeCloseTo((0.45 - 0.15) / (0.45 + 0.15), 8);
-    const pixel = { scl: 4, blue: 0.04, green: 0.2, red: 0.05, nir: 0.45 };
+    expect(mtciPixel(0.1, 0.2, 0.35)).toBeCloseTo((0.35 - 0.2) / (0.2 - 0.1), 8);
+    expect(mtciPixel(0.2, 0.2 + 1e-7, 0.4)).toBeNull();
+    expect(mtciPixel(0.1, Number.NaN, 0.3)).toBeNull();
+    expect(mtciPixel(0.1, 0.2, Number.POSITIVE_INFINITY)).toBeNull();
+    const pixel = { scl: 4, blue: 0.04, green: 0.2, red: 0.05, nir: 0.45, rededge1: 0.16, rededge2: 0.28 };
     expect(indexAtPixel("canopeo", pixel)).toBe(1);
     expect(indexAtPixel("exg", pixel)).toBeCloseTo(0.31, 8);
     expect(indexAtPixel("gndvi", pixel)).toBeCloseTo((0.45 - 0.2) / (0.45 + 0.2), 8);
     expect(indexAtPixel("ndvi", pixel)).toBeCloseTo((0.45 - 0.05) / (0.45 + 0.05), 8);
+    expect(indexAtPixel("mtci", pixel)).toBeCloseTo((0.28 - 0.16) / (0.16 - 0.05), 8);
+    expect(meanIndex([1.5, null, 2.5])).toBeCloseTo(2, 8);
     expect(meanIndex([1, 0, 1, null])).toBeCloseTo(2 / 3, 8);
     expect(meanIndex([0.2, 0.4])).toBeCloseTo(0.3, 8);
   });
@@ -41,10 +49,13 @@ describe("vegetation indexes", () => {
     expect(bandsForIndex("exg")).toEqual(["blue", "green", "red"]);
     expect(bandsForIndex("gndvi")).toEqual(["green", "nir"]);
     expect(bandsForIndex("ndvi")).toEqual(["red", "nir"]);
+    expect(bandsForIndex("mtci")).toEqual(["red"]);
+    expect(coarseBandsForIndex("mtci")).toEqual(["rededge1", "rededge2"]);
+    expect(coarseBandsForIndex("ndvi")).toEqual([]);
   });
 
   it("keeps one vegetation index selected, with NDVI as the default", () => {
-    expect(VEGETATION_INDEXES).toEqual(["canopeo", "exg", "gndvi", "ndvi"]);
+    expect(VEGETATION_INDEXES).toEqual(["canopeo", "exg", "gndvi", "ndvi", "mtci"]);
     expect(DEFAULT_VEGETATION_INDEX).toBe("ndvi");
     expect(parseVegetationIndex(undefined)).toBe("ndvi");
     expect(parseVegetationIndex("")).toBe("ndvi");
@@ -55,15 +66,22 @@ describe("vegetation indexes", () => {
     expect(selected).toBe("canopeo");
     selected = chooseVegetationIndex(selected, "gndvi");
     expect(selected).toBe("gndvi");
-    expect(VEGETATION_INDEXES.filter((index) => index === selected)).toEqual(["gndvi"]);
-    expect(vegetationIndexLabel("canopeo")).toBe("Canopeo");
+    selected = chooseVegetationIndex(selected, "mtci");
+    expect(selected).toBe("mtci");
+    expect(VEGETATION_INDEXES.filter((index) => index === selected)).toEqual(["mtci"]);
+    expect(parseVegetationIndex("mtci")).toBe("mtci");
+    expect(vegetationIndexLabel("canopeo")).toBe("Canopy Cover");
     expect(vegetationIndexLabel("exg")).toBe("ExG");
     expect(vegetationIndexLabel("gndvi")).toBe("GNDVI");
     expect(vegetationIndexLabel("ndvi")).toBe("NDVI");
+    expect(vegetationIndexLabel("mtci")).toBe("MTCI");
   });
 
-  it("clamps Canopeo, GNDVI, and NDVI to 0–1 and ExG to at least 0", () => {
+  it("clamps Canopy Cover, GNDVI, and NDVI to 0–1 and ExG and MTCI to at least 0", () => {
     expect(vegetationClamp("exg")).toBe("nonnegative");
+    expect(vegetationClamp("mtci")).toBe("nonnegative");
+    expect(clampModeledIndex(-0.4, "mtci")).toBe(0);
+    expect(clampModeledIndex(2.4, "mtci")).toBe(2.4);
     expect(clampModeledIndex(-0.2, "exg")).toBe(0);
     expect(clampModeledIndex(1.4, "exg")).toBe(1.4);
     expect(clampModeledIndex(1.4, "ndvi")).toBe(1);
@@ -88,12 +106,13 @@ describe("vegetation indexes", () => {
     expect(curve?.rAvg).toBeGreaterThan(0);
   });
 
-  it("shows the index control in Canopeo, ExG, GNDVI, NDVI order", () => {
+  it("shows the index control in Canopy Cover, ExG, GNDVI, NDVI, MTCI order", () => {
     const component = readFileSync(new URL("../components/field-app.tsx", import.meta.url), "utf8");
     expect(component).toContain("Vegetation index");
     expect(component).toContain("VEGETATION_INDEXES.map");
     expect(component).toContain("useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX)");
     expect(component).toContain("Avg {indexLabel}");
+    expect(component).not.toContain("Canopeo");
     expect(component).not.toMatch(/unitless/i);
   });
 });
