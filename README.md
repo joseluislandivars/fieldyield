@@ -30,33 +30,9 @@ In the NDVI example, the curve peaks near 0.83, but its **seasonal average is 0.
 
 ## Display and export
 
+If a chart is labeled as sample data, it does not represent your field.
+
 The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units.ts) include `lbs/acre`, `kg/ha`, `@/ha` (15 kg per arroba), `qq/ha` (100 lbs per cotton quintal), or `tm/ha` (1,000 kg per tonne). The browser remembers both choices. **Download PNG** uses the same settings and labels sample data.
-
-## Run locally
-
-[Download FieldYield for macOS or Windows](https://github.com/joseluislandivars/fieldyield/archive/refs/heads/main.zip) and extract the ZIP to a writable folder.
-
-- **macOS** — Open Terminal and run the command below if you extracted the ZIP in Downloads. If you moved the folder, open Terminal there and run `bash start.sh`.
-- **Windows** — Double-click **Start.cmd** in the extracted folder.
-
-```sh
-cd "$HOME/Downloads/fieldyield-main" && bash start.sh
-```
-
-Keep the terminal open while you work. Press **Ctrl+C** to stop.
-
-The first launch needs internet access and can take several minutes. The launcher uses Node.js 24 if installed. Otherwise it downloads and verifies a copy in this folder. Reopen the same launcher to use the saved build.
-
-**Manual setup** requires [Node.js 24](https://nodejs.org/). With nvm, run `nvm use 24` before `npm ci` in each new terminal. If needed, run `nvm install 24` first.
-
-```sh
-npm ci
-npm test
-npm run build
-npm run preview
-```
-
-Open [localhost:3457](http://localhost:3457). Local estimates use public Earth Search imagery by default. If the satellite service fails, check for the sample data label before interpreting a chart.
 
 <details>
 <summary>Hosted API and database</summary>
