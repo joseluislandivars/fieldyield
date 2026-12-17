@@ -344,7 +344,7 @@ export function FieldApp() {
         <h2>Harvested yield (lbs/acre)</h2>
         <div className="choice" role="radiogroup" aria-label="Harvested yield default">
           <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>Texas NASS</button>
-          <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>Driscoll Field</button>
+          <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>Field</button>
         </div>
         {years.map((year) => (
           <label className="field" key={year}>

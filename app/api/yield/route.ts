@@ -158,7 +158,7 @@ type YieldRequest = ReturnType<typeof parseBody>;
 function parseYieldDefault(value: unknown): YieldDefaultSet {
   if (value == null || value === "") return "texas_nass";
   if (value === "texas_nass" || value === "driscoll_field") return value;
-  throw new UserError("Choose Texas NASS or Driscoll Field.");
+  throw new UserError("Choose Texas NASS or Field.");
 }
 
 function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsPerAcre: number }[] {

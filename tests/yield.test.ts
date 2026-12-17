@@ -69,7 +69,7 @@ describe("yield equation", () => {
     expect(readYieldAccept("text/event-stream, application/json")).toBe("sse");
   });
 
-  it("uses Texas NASS by default and Driscoll Field when selected", () => {
+  it("uses Texas NASS by default and Field when selected", () => {
     const years = [2025, 2024, 2023, 2014];
     const texas = resolveHarvestedYields(years, [], "texas_nass");
     expect(texas.map((row) => row.lbsPerAcre)).toEqual([
@@ -142,7 +142,7 @@ describe("yield equation", () => {
     });
     expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1071, 640, 1559]);
     expect(landivarFit.equation?.kind).toBe("linear");
-    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Driscoll Field defaults).");
+    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Field defaults).");
     expect(landivarFit.slopeNote).toBeNull();
 
     const texasLine = variedSeasons({

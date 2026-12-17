@@ -407,7 +407,7 @@ function describeFit(paired: readonly { source: HarvestedYieldSource }[]): strin
   const entered = paired.filter((row) => row.source === "entered").length;
   const defaults = paired.length - entered;
   const usesDriscoll = paired.some((row) => row.source === "driscoll_field" || row.source === "driscoll_field_mean");
-  const name = usesDriscoll ? "Driscoll Field defaults" : "Texas NASS defaults";
+  const name = usesDriscoll ? "Field defaults" : "Texas NASS defaults";
   const line = entered === 0
     ? `Fit from ${paired.length} earlier seasons (${name})`
     : defaults === 0
