@@ -124,11 +124,7 @@ async function fieldFromZip(buffer: ArrayBuffer, forceKml: boolean): Promise<Par
     const geojson = await shp(buffer).catch(() => {
       throw new UserError("The shapefile could not be read. Export it as WGS84 (EPSG:4326) and zip the component files.");
     });
-    const parsed = fieldFromUnknown(geojson);
-    return {
-      ...parsed,
-      warning: [parsed.warning, "If the shapefile included a .prj, coordinates were reprojected to longitude and latitude when possible."].filter(Boolean).join(" "),
-    };
+    return fieldFromUnknown(geojson);
   }
   if (kmlPath) {
     const file = zip.file(kmlPath);

@@ -448,10 +448,7 @@ function Results({ payload }: { payload: YieldPayload }) {
       <div className="stat">
         <div className="stat-label">Season average NDVI</div>
         <div className="stat-value">{estimate.currentRAvg == null ? "Not available" : formatNdvi(estimate.currentRAvg)}</div>
-        <p className="help">
-          This is the average modeled NDVI on the 5-day grid through {formatDays(payload.seasonDays)}. It is calculated, not typed.
-          The yield equation uses this number. It is not the percent above or below the field average.
-        </p>
+        <p className="help">This is the average modeled NDVI on the 5-day grid through {formatDays(payload.seasonDays)}.</p>
       </div>
       {estimate.yieldComparison ? <YieldComparison estimate={estimate} comparison={estimate.yieldComparison} /> : null}
       <p className="help">{equationText(estimate)}</p>
