@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plantingForYear } from "@/lib/planting";
+import { plantingForYear, plantingsFromDetections } from "@/lib/planting";
 import {
   FIELD_BUFFER_METERS,
   GREENUP_DELTA,
@@ -21,6 +21,42 @@ describe("planting date detection", () => {
     expect(plantingForYear(2024, "2026-03-19", "2024-04-02")).toEqual({ year: 2024, date: "2024-04-02", source: "estimated" });
     expect(plantingForYear(2022, "2026-03-19", null)).toEqual({ year: 2022, date: "2022-03-19", source: "fallback" });
     expect(plantingForYear(2025, "2024-02-29", null).date).toBe("2025-02-28");
+  });
+
+  it("uses the median detected month and day when no date was entered, or April 1", () => {
+    const detected = new Map<number, string | null>([
+      [2025, null],
+      [2023, "2023-03-20"],
+      [2021, "2021-04-02"],
+      [2019, "2019-03-10"],
+    ]);
+    expect(plantingsFromDetections([2025, 2023, 2021, 2019], "", detected)).toEqual([
+      { year: 2025, date: "2025-03-20", source: "fallback" },
+      { year: 2023, date: "2023-03-20", source: "estimated" },
+      { year: 2021, date: "2021-04-02", source: "estimated" },
+      { year: 2019, date: "2019-03-10", source: "estimated" },
+    ]);
+    const none = new Map<number, string | null>([
+      [2024, null],
+      [2022, null],
+    ]);
+    expect(plantingsFromDetections([2024, 2022], "", none)).toEqual([
+      { year: 2024, date: "2024-04-01", source: "fallback" },
+      { year: 2022, date: "2022-04-01", source: "fallback" },
+    ]);
+  });
+
+  it("keeps an entered date for that year and the entered month and day as the earlier fallback", () => {
+    const detected = new Map<number, string | null>([
+      [2026, "2026-04-01"],
+      [2024, "2024-04-02"],
+      [2022, null],
+    ]);
+    expect(plantingsFromDetections([2026, 2024, 2022], "2026-03-19", detected)).toEqual([
+      { year: 2026, date: "2026-03-19", source: "entered" },
+      { year: 2024, date: "2024-04-02", source: "estimated" },
+      { year: 2022, date: "2022-03-19", source: "fallback" },
+    ]);
   });
 
   it("interpolates the 0.05 crossing and subtracts 40 days", () => {

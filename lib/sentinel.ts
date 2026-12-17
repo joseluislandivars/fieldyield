@@ -1,7 +1,7 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
 import { cdseConfigured, readCdseSceneStats, readCdseWindow, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
-import { addDays, daysBetween, type SeasonWindow, type YearPlanting } from "@/lib/dates";
+import { addDays, daysBetween, isIsoDate, type SeasonWindow, type YearPlanting } from "@/lib/dates";
 import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
 import {
@@ -10,7 +10,7 @@ import {
   insetPolygon,
   keepNewestBaseline,
   medianMsavi,
-  plantingForYear,
+  plantingsFromDetections,
   plantingSearchWindow,
   PLANTING_CLOUD_CAP,
   sceneGeneration,
@@ -136,21 +136,19 @@ export async function resolvePlantingDates(
   onProgress?: SeasonProgress,
 ): Promise<YearPlanting[]> {
   const buffer = insetPolygon(ring, FIELD_BUFFER_METERS) ?? ring;
-  const enteredYear = Number(enteredDate.slice(0, 4));
-  const plantings: YearPlanting[] = [];
+  const entered = isIsoDate(enteredDate) ? enteredDate : "";
+  const enteredYear = entered ? Number(entered.slice(0, 4)) : null;
+  const detected = new Map<number, string | null>();
   for (const year of years) {
-    if (year === enteredYear) {
-      plantings.push({ year, date: enteredDate, source: "entered" });
-      continue;
-    }
+    if (enteredYear != null && year === enteredYear) continue;
     try {
-      plantings.push(plantingForYear(year, enteredDate, await detectYear(year, ring, buffer, cache, onProgress)));
+      detected.set(year, await detectYear(year, ring, buffer, cache, onProgress));
     } catch (error) {
       if (error instanceof UserError) throw error;
-      plantings.push(plantingForYear(year, enteredDate, null));
+      detected.set(year, null);
     }
   }
-  return plantings;
+  return plantingsFromDetections(years, entered, detected);
 }
 
 async function detectYear(

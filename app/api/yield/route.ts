@@ -50,7 +50,8 @@ function streamYield(input: YieldRequest, mode: "ndjson" | "sse"): Response {
       };
       try {
         const years = seasonYears(input.plantingDate, input.includedYears);
-        const total = years.filter((row) => row.kind === "prior").length * 2 + years.length;
+        const plantingSteps = (isIsoDate(input.plantingDate) ? years.filter((row) => row.kind === "prior") : years).length * 2;
+        const total = plantingSteps + years.length;
         let done = 0;
         send({ type: "progress", percent: 0 });
         const onProgress: SeasonProgress = () => {
@@ -79,9 +80,12 @@ function streamYield(input: YieldRequest, mode: "ndjson" | "sse"): Response {
 
 async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
   const years = seasonYears(input.plantingDate, input.includedYears);
+  const targetYear = years.find((row) => row.kind === "current")?.year ?? Number(input.plantingDate.slice(0, 4));
   const cache: SceneCache = new Map();
   const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache, onProgress);
-  const windows = windowsFromPlantings(plantings, input.seasonDays, Number(input.plantingDate.slice(0, 4)));
+  const resolved = plantings.find((row) => row.year === targetYear && isIsoDate(row.date));
+  const plantingDate = resolved?.date ?? input.plantingDate;
+  const windows = windowsFromPlantings(plantings, input.seasonDays, targetYear);
   const fetched = await Promise.all(
     windows.map(async (window) => {
       const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache, onProgress);
@@ -103,12 +107,12 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     seasons,
     harvestedYieldsLbsPerAcre: input.yields,
     yieldDefault: input.yieldDefault,
-    todayDaysAfterPlanting: daysBetween(input.plantingDate, chicagoToday()),
+    todayDaysAfterPlanting: daysBetween(plantingDate, chicagoToday()),
   });
   return {
     dataSource,
     sampleReason: dataSource === "sample" ? "Sample data. Not this field." : null,
-    plantingDate: input.plantingDate,
+    plantingDate,
     plantingDates: plantings,
     seasonDays: input.seasonDays,
     cloudPercent: input.cloudPercent,
@@ -123,10 +127,12 @@ function parseBody(body: unknown) {
   if (!body || typeof body !== "object") throw new UserError("The estimate request is missing.");
   const record = body as Record<string, unknown>;
   const ring = asFieldRing(record.polygon);
-  const plantingDate = typeof record.plantingDate === "string" ? record.plantingDate : "";
-  if (!isIsoDate(plantingDate)) throw new UserError("Enter a planting date.");
-  const year = Number(plantingDate.slice(0, 4));
-  if (year < 2017 || year > new Date().getUTCFullYear() + 1) throw new UserError("Choose a planting year from 2017 onward.");
+  const plantingDate = typeof record.plantingDate === "string" ? record.plantingDate.trim() : "";
+  if (plantingDate && !isIsoDate(plantingDate)) throw new UserError("Enter a planting date.");
+  if (isIsoDate(plantingDate)) {
+    const year = Number(plantingDate.slice(0, 4));
+    if (year < 2017 || year > new Date().getUTCFullYear() + 1) throw new UserError("Choose a planting year from 2017 onward.");
+  }
   const seasonDays = Number(record.seasonDays ?? 150);
   if (!Number.isFinite(seasonDays) || seasonDays < 30 || seasonDays > 220) {
     throw new UserError("Season length must be between 30 and 220 days.");

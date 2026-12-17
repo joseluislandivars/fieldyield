@@ -64,15 +64,36 @@ export type SeasonWindow = {
   end: string;
 };
 
-/** Years in the estimate. The planting year is always included. Starts are chosen later, per year. */
-export function seasonYears(plantingDate: string, includedYears?: number[] | null): { year: number; kind: "current" | "prior" }[] {
-  if (!isIsoDate(plantingDate)) return [];
-  const plantingYear = Number(plantingDate.slice(0, 4));
-  const listed = includedYears == null
-    ? [0, 1, 2, 3, 4, 5].map((offset) => plantingYear - offset)
-    : [plantingYear, ...includedYears];
-  const years = [...new Set(listed)].sort((a, b) => b - a);
-  return years.map((year) => ({ year, kind: year === plantingYear ? "current" : "prior" }));
+/**
+ * Years in the estimate. A typed planting date keeps that year as the target.
+ * A blank date uses the latest listed year, or the Chicago year plus the five
+ * years before it when no years are listed. Starts are chosen later, per year.
+ */
+export function seasonYears(
+  plantingDate: string,
+  includedYears?: number[] | null,
+  today = chicagoToday(),
+): { year: number; kind: "current" | "prior" }[] {
+  if (isIsoDate(plantingDate)) {
+    const plantingYear = Number(plantingDate.slice(0, 4));
+    const listed = includedYears == null
+      ? [0, 1, 2, 3, 4, 5].map((offset) => plantingYear - offset)
+      : [plantingYear, ...includedYears];
+    const years = [...new Set(listed)].sort((a, b) => b - a);
+    return years.map((year) => ({ year, kind: year === plantingYear ? "current" : "prior" }));
+  }
+  if (plantingDate.trim() !== "") return [];
+  if (includedYears != null && includedYears.length > 0) {
+    const years = [...new Set(includedYears)].sort((a, b) => b - a);
+    const target = years[0];
+    return years.map((year) => ({ year, kind: year === target ? "current" : "prior" }));
+  }
+  const target = Number(today.slice(0, 4));
+  if (!Number.isInteger(target)) return [];
+  return [0, 1, 2, 3, 4, 5].map((offset) => {
+    const year = target - offset;
+    return { year, kind: year === target ? "current" : "prior" };
+  });
 }
 
 /** Each year runs from its own planting date through that date plus the season length. */
@@ -130,13 +151,19 @@ export function parseIncludedYears(text: string): number[] | null {
   return parsed.years;
 }
 
-/** Past-yield boxes. Blank uses the five seasons before planting. A typed list never falls back to those five. */
-export function pastYieldYears(plantingDate: string, includedText: string): number[] {
-  if (!isIsoDate(plantingDate)) return [];
-  const plantingYear = Number(plantingDate.slice(0, 4));
+/** Past-yield boxes. The target year is left out. A typed list never falls back to the default five. */
+export function pastYieldYears(plantingDate: string, includedText: string, today = chicagoToday()): number[] {
   const parsed = readIncludedYears(includedText);
+  if (!isIsoDate(plantingDate)) {
+    if (plantingDate.trim() !== "") return [];
+    if (parsed.kind === "blank") {
+      return seasonYears("", null, today).filter((row) => row.kind === "prior").map((row) => row.year);
+    }
+    return [...new Set(parsed.years)].sort((a, b) => b - a).slice(1);
+  }
+  const plantingYear = Number(plantingDate.slice(0, 4));
   if (parsed.kind === "blank") {
-    return seasonYears(plantingDate, null).filter((row) => row.kind === "prior").map((row) => row.year);
+    return seasonYears(plantingDate, null, today).filter((row) => row.kind === "prior").map((row) => row.year);
   }
   return [...parsed.years].filter((year) => year !== plantingYear).sort((a, b) => b - a);
 }

@@ -18,13 +18,13 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield 
 
 1. Search a place, or type coordinates with **latitude first** (`27.68, -97.75` or `27.68 N, 97.75 W`).
 2. Draw the field, or upload a boundary (GeoJSON, KML, KMZ, or a zipped shapefile). Click corners, then click the first corner again or double-click to close a drawing. There is no acreage, soil, or variety input.
-3. Set the planting date. That date is day 0 only for the year you type. Days after planting are counted from each year's own planting date.
-4. Optionally list the earlier years to include, such as `2020, 2022, 2024`. Leave that box blank to use this season and the previous five. The planting date still sets this season if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the listed years other than the planting year.
+3. Planting date is optional. A date you type is day 0 only for that year. Leave it blank to estimate the target year too. Days after planting are counted from each year's own planting date.
+4. Optionally list the years to include, such as `2025, 2023, 2021, 2019`. With a blank planting date, the latest listed year is the target and the others are earlier yield inputs. The current calendar year is not added. Leave both blank to use the current Chicago year and the five years before it. A typed planting date still sets the target year if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the earlier years.
 5. Leave the season at 150 days, or change the season length. **150 days is only a rough Texas cotton season.** Each included year runs from its planting date through that many days.
 6. Set the cloud-cover limit. It starts at **25 percent**. Yield dates cloudier than that are dropped. Planting-date estimates do not use this limit.
 7. Harvested yield, in **lbs/acre**, starts from Texas NASS for that year, or from Driscoll Field if you switch to it. A number you type replaces that year. One default is always selected.
 
-Other included years get a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If the estimate cannot be made, that year uses the month and day you entered and is labeled **Fallback**. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**.
+Each year without a typed date gets a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If you typed a date and an earlier year cannot be estimated, that year uses the month and day you entered and is labeled **Fallback**. If the planting date is blank and a year cannot be estimated, it uses the median month and day of the years detected in that run, or April 1 when none are detected. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**. When the target date was estimated or is a fallback, the page shows one line such as “Estimated planting date: Mar 24, 2025”.
 
 ## What you see
 

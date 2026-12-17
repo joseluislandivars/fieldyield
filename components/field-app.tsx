@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { CATALOGS } from "@/lib/catalog";
-import { effectivePlantingDate, isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
+import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
@@ -65,8 +65,7 @@ export function FieldApp() {
   const [fitToken, setFitToken] = useState(0);
   const [drawing, setDrawing] = useState(false);
   const [ring, setRing] = useState<LngLat[] | null>(null);
-  const [plantingDate, setPlantingDate] = useState(defaultPlanting);
-  const [lastValidPlantingDate, setLastValidPlantingDate] = useState(defaultPlanting);
+  const [plantingDate, setPlantingDate] = useState("");
   const [seasonDays, setSeasonDays] = useState("150");
   const [includedYears, setIncludedYears] = useState("");
   const [cloudPercent, setCloudPercent] = useState(25);
@@ -80,8 +79,10 @@ export function FieldApp() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<YieldPayload | null>(null);
 
-  const seasonPlantingDate = effectivePlantingDate(plantingDate, lastValidPlantingDate);
-  const years = useMemo(() => pastYieldYears(seasonPlantingDate, includedYears), [seasonPlantingDate, includedYears]);
+  const years = useMemo(
+    () => pastYieldYears(isIsoDate(plantingDate) ? plantingDate : "", includedYears),
+    [plantingDate, includedYears],
+  );
   const acres = ring ? ringAcres(ring) : null;
 
   async function searchPlaces(text: string) {
@@ -138,10 +139,6 @@ export function FieldApp() {
 
   async function estimate() {
     setError("");
-    if (!isIsoDate(plantingDate)) {
-      setError("Enter a planting date.");
-      return;
-    }
     try {
       parseIncludedYears(includedYears);
     } catch (caught) {
@@ -381,17 +378,14 @@ export function FieldApp() {
         <h1>Lint yield</h1>
         <p className="help">Estimate only. Method by Dr. Juan A. Landivar.</p>
         <label className="field">
-          Planting date
+          Planting date (optional)
           <input
             type="date"
             value={plantingDate}
-            onChange={(event) => {
-              const value = event.target.value;
-              setPlantingDate(value);
-              if (isIsoDate(value)) setLastValidPlantingDate(value);
-            }}
+            onChange={(event) => setPlantingDate(event.target.value)}
           />
         </label>
+        {result ? <TargetPlantingNote payload={result} /> : null}
         <label className="field">
           Years
           <input value={includedYears} placeholder="2020, 2022, 2024" onChange={(event) => setIncludedYears(event.target.value)} />
@@ -703,9 +697,18 @@ function decimalTicks(min: number, max: number, step: number): number[] {
   return Array.from({ length: count + 1 }, (_, index) => Math.round((start + index * step) * 10) / 10);
 }
 
-function defaultPlanting(): string {
-  const year = new Date().getFullYear();
-  return `${year}-05-01`;
+function TargetPlantingNote({ payload }: { payload: YieldPayload }) {
+  const year = Number(payload.plantingDate.slice(0, 4));
+  const target = payload.plantingDates.find((row) => row.year === year);
+  if (!target || target.source === "entered" || !isIsoDate(target.date)) return null;
+  const label = target.source === "fallback" ? "Fallback planting date" : "Estimated planting date";
+  return <p className="help">{label}: {formatMonthDayYear(target.date)}</p>;
+}
+
+function formatMonthDayYear(iso: string): string {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(iso.slice(5, 7)) - 1] ?? "";
+  return `${month} ${Number(iso.slice(8, 10))}, ${iso.slice(0, 4)}`;
 }
 
 function currentBounds(ring: LngLat[] | null, flyTo: { lng: number; lat: number } | null) {

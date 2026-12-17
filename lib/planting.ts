@@ -28,11 +28,60 @@ type Point = { x: number; y: number };
 /** The typed date is only that year. Other years use a detection, or the typed month and day when detection fails. */
 export function plantingForYear(year: number, enteredDate: string, detected: string | null): YearPlanting {
   const enteredYear = Number(enteredDate.slice(0, 4));
-  if (year === enteredYear) return { year, date: enteredDate, source: "entered" };
+  if (year === enteredYear && isIsoDate(enteredDate)) return { year, date: enteredDate, source: "entered" };
   if (detected && isIsoDate(detected) && Number(detected.slice(0, 4)) === year) {
     return { year, date: detected, source: "estimated" };
   }
   return { year, date: sameMonthDay(enteredDate, year), source: "fallback" };
+}
+
+/**
+ * A typed date is kept for that year only. With no typed date, every year uses
+ * its detection, then the median month and day of the detections in this run,
+ * then April 1.
+ */
+export function plantingsFromDetections(
+  years: readonly number[],
+  enteredDate: string,
+  detected: ReadonlyMap<number, string | null>,
+): YearPlanting[] {
+  if (isIsoDate(enteredDate)) {
+    return years.map((year) => plantingForYear(year, enteredDate, detected.get(year) ?? null));
+  }
+  const anchor = medianMonthDay(
+    years
+      .map((year) => detected.get(year) ?? null)
+      .filter((date): date is string => date != null && isIsoDate(date)),
+  );
+  return years.map((year) => {
+    const found = detected.get(year) ?? null;
+    if (found && isIsoDate(found) && Number(found.slice(0, 4)) === year) {
+      return { year, date: found, source: "estimated" };
+    }
+    const date = anchor ? sameMonthDay(anchor, year) : `${year.toString().padStart(4, "0")}-04-01`;
+    return { year, date, source: "fallback" };
+  });
+}
+
+/** Median month and day, expressed on non-leap 2021 so March 1 stays March 1. */
+function medianMonthDay(dates: readonly string[]): string | null {
+  const indexes = dates
+    .map((date) => monthDayIndex(date))
+    .filter((index): index is number => index != null)
+    .sort((a, b) => a - b);
+  if (indexes.length === 0) return null;
+  const mid = Math.floor(indexes.length / 2);
+  const median = indexes.length % 2 === 1
+    ? indexes[mid] ?? 1
+    : Math.round(((indexes[mid - 1] ?? 1) + (indexes[mid] ?? 1)) / 2);
+  return dateFromDayOfYear(2021, median);
+}
+
+function monthDayIndex(iso: string): number | null {
+  if (!isIsoDate(iso)) return null;
+  const month = iso.slice(5, 7);
+  const day = month === "02" && iso.slice(8, 10) === "29" ? "28" : iso.slice(8, 10);
+  return dayOfYear(`2021-${month}-${day}`);
 }
 
 export function dayOfYear(iso: string): number | null {

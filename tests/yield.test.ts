@@ -471,14 +471,44 @@ describe("planting date assumption", () => {
     expect(pastYieldYears("2026-03-19", "20")).toEqual([]);
   });
 
+  it("uses the latest listed year when the planting date is blank, and the Chicago year when both are blank", () => {
+    const today = "2026-12-17";
+    const listed = seasonYears("", [2025, 2023, 2021, 2019], today);
+    expect(listed.map((row) => [row.year, row.kind])).toEqual([
+      [2025, "current"],
+      [2023, "prior"],
+      [2021, "prior"],
+      [2019, "prior"],
+    ]);
+    expect(listed.map((row) => row.year)).not.toContain(2026);
+    expect(pastYieldYears("", "2025, 2023, 2021, 2019", today)).toEqual([2023, 2021, 2019]);
+    const bothBlank = seasonYears("", null, today);
+    expect(bothBlank.map((row) => [row.year, row.kind])).toEqual([
+      [2026, "current"],
+      [2025, "prior"],
+      [2024, "prior"],
+      [2023, "prior"],
+      [2022, "prior"],
+      [2021, "prior"],
+    ]);
+    expect(pastYieldYears("", "", today)).toEqual([2025, 2024, 2023, 2022, 2021]);
+    expect(seasonYears("2026-03-19", [2020, 2022, 2024], today).map((row) => [row.year, row.kind])).toEqual([
+      [2026, "current"],
+      [2024, "prior"],
+      [2022, "prior"],
+      [2020, "prior"],
+    ]);
+  });
+
   it("keeps the last complete planting date while the field is empty or partial", () => {
     for (const partial of ["", "2026", "2026-03"]) {
       expect(effectivePlantingDate(partial, "2026-03-19")).toBe("2026-03-19");
-      expect(() => seasonYears(partial, null)).not.toThrow();
-      expect(seasonYears(partial, null)).toEqual([]);
+      expect(() => seasonYears(partial, null, "2026-12-17")).not.toThrow();
       expect(() => sameMonthDay(partial, 2025)).not.toThrow();
       expect(() => addDays(partial, 150)).not.toThrow();
     }
+    expect(seasonYears("2026", null, "2026-12-17")).toEqual([]);
+    expect(seasonYears("2026-03", null, "2026-12-17")).toEqual([]);
     expect(effectivePlantingDate("2026-03-19", "2026-05-01")).toBe("2026-03-19");
     expect(seasonYears("2026-03-19", [2026, 2024, 2022, 2020]).map((row) => row.year)).toEqual([2026, 2024, 2022, 2020]);
   });
