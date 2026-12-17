@@ -488,7 +488,7 @@ export function FieldApp() {
           </div>
         )}
         <footer className="help">
-          {t.developer} <strong>Jose Luis Landivar Scott</strong>. {t.disclaimer}
+          {t.developer} <strong>Jose L. Landivar Scott</strong>. {t.disclaimer}
         </footer>
       </section>
       </div>

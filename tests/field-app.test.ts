@@ -78,7 +78,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(".crop-guide summary").textContent).toContain(["cotton", "algodón", "algodão"][n]);
     expect(get(".crop-guide p").textContent).toBe(t.cropGuide);
     expect(get(".crop-guide").hasAttribute("open")).toBe(false);
-    expect(get("footer strong").textContent).toBe("Jose Luis Landivar Scott");
+    expect(get("footer strong").textContent).toBe("Jose L. Landivar Scott");
     expect(get("footer").textContent).toContain(t.disclaimer);
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(".choice button").textContent).toBe(t.canopy);

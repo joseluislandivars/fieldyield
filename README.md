@@ -13,8 +13,8 @@ Choose years when the same crop grew in this field. Enter every historical yield
 Both charts use simulated observations and the same three past harvests. Blue shows the 2026 curve. The dashed line averages all four seasons.
 
 <p>
-  <img src="docs/images/ndvi-sample.png" width="49%" alt="Sample NDVI curves over 150 days. Predicted 2026 lint yield is 1,254 lbs/acre.">
-  <img src="docs/images/canopy-cover-sample.png" width="49%" alt="Sample Canopy Cover curves over 150 days. Predicted 2026 lint yield is 1,194 lbs/acre.">
+  <img src="docs/images/ndvi-sample.png" width="49%" alt="Sample NDVI curves over 150 days. Predicted 2026 yield is 1,254 lbs/acre.">
+  <img src="docs/images/canopy-cover-sample.png" width="49%" alt="Sample Canopy Cover curves over 150 days. Predicted 2026 yield is 1,194 lbs/acre.">
 </p>
 
 ## How FieldYield estimates yield
@@ -45,14 +45,14 @@ Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share
 
 ## Credits
 
-Developed by **Jose Luis Landivar Scott**. FieldYield is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.
+Developed by **Jose L. Landivar Scott**. FieldYield is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.
 
 - **Dr. Juan A. Landivar** developed the yield estimation method.
 - **Dr. Pankaj Pal** contributed to FieldYield.
-- The map follows [Nadir](https://github.com/joseluislandivars/nadir) by Jose Luis Landivar Scott.
+- The map follows [Nadir](https://github.com/joseluislandivars/nadir) by Jose L. Landivar Scott.
 
 Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basemaps come from Esri, EOX Sentinel-2 cloudless, and OpenFreeMap.
 
 ## How to cite
 
-Landivar Scott, Jose Luis. FieldYield. 2026.
+Jose L. Landivar Scott. FieldYield. 2026.
