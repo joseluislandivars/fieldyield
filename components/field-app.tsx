@@ -76,7 +76,7 @@ export function FieldApp() {
   const t = messages[lang];
   useEffect(() => {
     document.documentElement.lang = t.locale;
-    document.querySelector('meta[name="description"]')?.setAttribute("content", `${t.lint} · Sentinel-2. ${t.credit}`);
+    document.querySelector('meta[name="description"]')?.setAttribute("content", `${t.estimate} · Sentinel-2. ${t.credit}`);
   }, [t]);
   const [compact, setCompact] = useState(false);
   useEffect(() => {
@@ -385,7 +385,7 @@ export function FieldApp() {
       ) : null}
       <div className="sheet-frame">
       <section className="results-sheet" aria-label={t.estimate}>
-        <h1>{t.lint}</h1>
+        <h1>{t.estimate}</h1>
         <p className="help">{t.credit}</p>
         <details className="crop-guide help">
           <summary>{t.cropScope}</summary>
@@ -443,10 +443,11 @@ export function FieldApp() {
           </span>
         </label>
         <h2>{t.harvested} ({unit})</h2>
-        <div className="choice" role="group" aria-label={t.preset}>
+        <div className="choice" role="group" aria-label={t.preset} aria-describedby="cotton-defaults">
           <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>{t.texas_nass}</button>
           <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>{t.driscoll_field}</button>
         </div>
+        <p className="help" id="cotton-defaults">{t.cottonDefaults}</p>
         <div className="yield-row">
           {years.map(year => {
             const preset = defaultHarvestedYield(year, yieldDefault).lbsPerAcre;
