@@ -7,7 +7,8 @@ export type Language = typeof LANGUAGES[number];
 
 const en = {
   locale: "en-US", language: "Language", name: "English", search: "Search places or coordinates",
-  shortSearch: "Place or lat, lon", place: "Place", unnamed: "Unnamed place", zoom: "Zoom", zoomIn: "Zoom in", zoomOut: "Zoom out",
+  searching: "Searching…", goToCoordinates: "Go to these coordinates",
+  place: "Place", unnamed: "Unnamed place", zoom: "Zoom", zoomIn: "Zoom in", zoomOut: "Zoom out",
   tools: "Field tools", map: "Map", attribution: "Toggle attribution", style: "Map style",
   satellite: "Satellite", cloudless: "Cloudless", streets: "Streets", none: "None",
   draw: "Draw a field", cancel: "Cancel drawing", upload: "Upload an area", boundary: "Boundary",
@@ -55,7 +56,8 @@ const en = {
 
 const es: typeof en = {
   locale: "es-ES", language: "Idioma", name: "Español", search: "Buscar lugares o coordenadas",
-  shortSearch: "Lugar o lat, lon", place: "Lugar", unnamed: "Lugar sin nombre", zoom: "Zoom", zoomIn: "Acercar", zoomOut: "Alejar",
+  searching: "Buscando…", goToCoordinates: "Ir a estas coordenadas",
+  place: "Lugar", unnamed: "Lugar sin nombre", zoom: "Zoom", zoomIn: "Acercar", zoomOut: "Alejar",
   tools: "Herramientas de parcela", map: "Mapa", attribution: "Ver u ocultar créditos", style: "Estilo de mapa",
   satellite: "Satélite", cloudless: "Sin nubes", streets: "Calles", none: "Ninguno",
   draw: "Dibujar parcela", cancel: "Cancelar dibujo", upload: "Cargar un área", boundary: "Límite de la parcela",
@@ -103,7 +105,8 @@ const es: typeof en = {
 
 const pt: typeof en = {
   locale: "pt-BR", language: "Idioma", name: "Português", search: "Buscar locais ou coordenadas",
-  shortSearch: "Local ou lat, lon", place: "Local", unnamed: "Local sem nome", zoom: "Zoom", zoomIn: "Ampliar", zoomOut: "Reduzir",
+  searching: "Buscando…", goToCoordinates: "Ir para estas coordenadas",
+  place: "Local", unnamed: "Local sem nome", zoom: "Zoom", zoomIn: "Ampliar", zoomOut: "Reduzir",
   tools: "Ferramentas do talhão", map: "Mapa", attribution: "Mostrar ou ocultar créditos", style: "Estilo do mapa",
   satellite: "Satélite", cloudless: "Sem nuvens", streets: "Ruas", none: "Nenhum",
   draw: "Desenhar talhão", cancel: "Cancelar desenho", upload: "Carregar área", boundary: "Limite do talhão",

@@ -18,12 +18,14 @@ type PhotonFeature = {
     city?: string;
     state?: string;
     country?: string;
+    countrycode?: string;
     type?: string;
   };
   features?: PhotonFeature[];
 };
 
-export function photonPlaces(payload: PhotonFeature): PlaceSuggestion[] {
+export function photonPlaces(payload: PhotonFeature, lang = "en"): PlaceSuggestion[] {
+  const countries = new Intl.DisplayNames([lang], { type: "region", fallback: "none" });
   const features = payload.type === "FeatureCollection" ? payload.features ?? [] : [payload];
   return features.flatMap((feature, index) => {
     const coordinates = feature.geometry?.coordinates;
@@ -33,7 +35,9 @@ export function photonPlaces(payload: PhotonFeature): PlaceSuggestion[] {
     if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return [];
     const properties = feature.properties ?? {};
     const label = [properties.housenumber, properties.name].filter(Boolean).join(" ").trim() || "Unnamed place";
-    const detail = [properties.street, properties.city, properties.state, properties.country]
+    const code = properties.countrycode;
+    const country = code && /^[a-z]{2}$/i.test(code) ? countries.of(code.toUpperCase()) : undefined;
+    const detail = [properties.street, properties.city, properties.state, country ?? properties.country]
       .filter((part): part is string => Boolean(part) && part !== properties.name)
       .filter((part, index, all) => all.indexOf(part) === index)
       .join(", ");

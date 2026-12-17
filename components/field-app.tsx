@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronDown, FileUp, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
+import { ChevronDown, FileUp, Layers, Minus, Pentagon, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PlaceSearch } from "@/components/place-search";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
-import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
+import { ringAcres, UserError, type LngLat } from "@/lib/geo";
 import { predictionReliability } from "@/lib/reliability";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { LANGUAGES, messages, equationText, fitSummary, indexName, type Language, type Labels } from "@/lib/i18n";
@@ -31,8 +32,6 @@ import {
   chooseVegetationIndex,
   type VegetationIndex,
 } from "@/lib/vegetation";
-
-type Place = { id: string; label: string; detail: string; lng: number; lat: number };
 
 type YieldPayload = {
   dataSource: "sentinel-2" | "sample";
@@ -78,20 +77,9 @@ export function FieldApp() {
     document.documentElement.lang = t.locale;
     document.querySelector('meta[name="description"]')?.setAttribute("content", `${t.estimate} · Sentinel-2. ${t.credit}`);
   }, [t]);
-  const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia?.("(max-width: 409px), (min-width: 768px) and (max-width: 879px)");
-    if (!media) return;
-    const update = () => setCompact(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
   const mapApi = useRef<MapApi | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [basemap, setBasemap] = useState<BasemapId>("satellite");
-  const [query, setQuery] = useState("");
-  const [places, setPlaces] = useState<Place[]>([]);
   const [searchNote, setSearchNote] = useState("");
   const [flyTo, setFlyTo] = useState<{ lng: number; lat: number } | null>(null);
   const [flyToken, setFlyToken] = useState(0);
@@ -129,34 +117,10 @@ export function FieldApp() {
   });
   const result = !invalidYield && completed?.request === request ? completed.payload : null;
 
-  async function searchPlaces(text: string) {
-    const interpreted = interpretQuery(text);
-    if (interpreted.type === "coordinates") {
-      setPlaces([]);
-      setSearchNote("");
-      go(interpreted.lng, interpreted.lat);
-      return;
-    }
-    if (interpreted.type === "invalid-coordinates") {
-      setPlaces([]);
-      setSearchNote(interpreted.message);
-      return;
-    }
-    setSearchNote("");
-    if (text.trim().length < 2) {
-      setPlaces([]);
-      return;
-    }
-    const response = await fetch(`/api/geocode?lang=${lang.toLowerCase()}&q=${encodeURIComponent(text.trim())}`);
-    const body = (await response.json()) as { places?: Place[]; error?: string };
-    setPlaces(body.places ?? []);
-    if (body.error) setSearchNote(body.error);
-  }
-
   function go(lng: number, lat: number) {
     setFlyTo({ lng, lat });
     setFlyToken((token) => token + 1);
-    setPlaces([]);
+    setSearchNote("");
   }
 
   async function estimate() {
@@ -246,9 +210,6 @@ export function FieldApp() {
     }
   }
 
-  const reading = interpretQuery(query);
-  const coordinateHint = reading.type === "coordinates" ? `${reading.lat.toFixed(2)}°, ${reading.lng.toFixed(2)}°` : "lat, lon";
-
   return (
     <main>
       <MapView
@@ -269,58 +230,7 @@ export function FieldApp() {
         }}
       />
       <div className="map-chrome">
-        <form
-          className="search-pill glass"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void searchPlaces(query).catch(() => setSearchNote("Place search is unavailable. Enter latitude and longitude instead."));
-          }}
-        >
-          <Search className="h-4 w-4 shrink-0" aria-hidden style={{ color: "#6e6e73" }} />
-          <input
-            aria-label={t.search}
-            placeholder={compact ? t.shortSearch : t.search}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              const interpreted = interpretQuery(event.target.value);
-              if (interpreted.type === "coordinates") {
-                setSearchNote("");
-              } else if (interpreted.type === "invalid-coordinates") {
-                setSearchNote(interpreted.message);
-              } else {
-                setSearchNote("");
-              }
-            }}
-          />
-          <span className="coord-hint">{coordinateHint}</span>
-          <div className="languages" role="group" aria-label={t.language}>
-            {LANGUAGES.map(code => (
-              <button key={code} type="button" lang={messages[code].locale} title={messages[code].name}
-                aria-pressed={lang === code} onClick={() => setLang(code)}>
-                {code}
-              </button>
-            ))}
-          </div>
-          {places.length > 0 ? (
-            <div className="places">
-              {places.map((place) => (
-                <button
-                  key={place.id}
-                  type="button"
-                  onClick={() => {
-                    setQuery(place.label === "Unnamed place" ? t.unnamed : place.label);
-                    setSearchNote("");
-                    go(place.lng, place.lat);
-                  }}
-                >
-                  <strong>{place.label === "Unnamed place" ? t.unnamed : place.label}</strong>
-                  <span className="note"> {place.detail === "Place" ? t.place : place.detail}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </form>
+        <PlaceSearch lang={lang} setLang={setLang} onPlace={go} />
         <div className="toolbar">
           <div className="tool-group glass" role="group" aria-label={t.zoom}>
             <button type="button" className="tool" data-tip={t.zoomIn} aria-label={t.zoomIn} onClick={() => mapApi.current?.zoomIn()}>

@@ -24,7 +24,7 @@ let keyIssuer: string | undefined;
 
 // The proxy authenticates visitors. Only its signed assertion identifies a caller.
 // Never derive the issuer, key URL or expected audience from request data.
-async function caller(request: Request): Promise<string | typeof localViewer | Response> {
+async function caller(request: Request, route: Route): Promise<string | typeof localViewer | Response> {
   const issuer = process.env.CURSOR_APP_IDENTITY_ISSUER;
   const audience = process.env.CURSOR_APP_ID;
   const v2 = request.headers.get("x-cursor-identity-v2");
@@ -38,6 +38,12 @@ async function caller(request: Request): Promise<string | typeof localViewer | R
         (!request.headers.has("origin") || request.headers.get("origin") === `http://${host}`)) {
       return localViewer;
     }
+  }
+  // Only the public place lookup accepts unsigned browser requests. All guests
+  // share one hosted quota, independent of cookies and forwarded IP headers.
+  if (route === "geocode" && token === null && !request.headers.has("x-cursor-app-token") &&
+      request.headers.get("sec-fetch-site") === "same-origin" && request.method === "GET") {
+    return "guest:geocode";
   }
   if (!token || !issuer || !audience || token.length > 16_384) return unauthorized();
 
@@ -73,7 +79,7 @@ export function createApiGuard(limitHosted = sharedLimit) {
     if (site && site !== "same-origin" && site !== "none") {
       return denied(403, "Open FieldYield with your signed-in account.");
     }
-    const subject = await caller(request);
+    const subject = await caller(request, route);
     if (subject instanceof Response) return subject;
 
     const { limit, error } = policies[route];

@@ -1,5 +1,5 @@
 import { messages, type Language } from "./i18n";
-import { MAX_YIELD, type YieldUnit, yieldNumber } from "./yield-units";
+import { DEFAULT_YIELD_UNIT, MAX_YIELD, type YieldUnit, yieldNumber } from "./yield-units";
 
 // Keep the existing English API contract. Translate at render time so visible notices
 // also change language when the user switches during a request.
@@ -26,6 +26,7 @@ const notices: Record<string, [string, string]> = {
   "Too many estimates. Wait a moment and try again.": ["Demasiadas estimaciones. Espera un momento y vuelve a intentarlo.", "Muitas estimativas. Aguarde e tente novamente."],
   "The estimate did not finish.": ["La estimación no se completó.", "A estimativa não foi concluída."],
   "The estimate did not finish. Check the connection and try again.": ["La estimación falló. Revisa la conexión e inténtalo de nuevo.", "A estimativa falhou. Verifique a conexão e tente novamente."],
+  "No matching places.": ["No se encontraron lugares.", "Nenhum local encontrado."],
   "Too many place searches. Wait a moment and try again.": ["Demasiadas búsquedas. Espera un momento.", "Muitas buscas. Aguarde um momento."],
   "Place search is unavailable. Enter latitude and longitude instead.": ["Búsqueda no disponible. Ingresa la latitud y la longitud.", "Busca indisponível. Insira a latitude e a longitude."],
   "Those coordinates are not numbers.": ["Las coordenadas deben ser números.", "As coordenadas devem ser números."],
@@ -57,7 +58,7 @@ const notices: Record<string, [string, string]> = {
 
 export const YIELD_RANGE_ERROR = "A harvested yield must be between 0 and 8,000 lbs/acre.";
 
-export function notice(text: string | null, lang: Language, unit: YieldUnit) {
+export function notice(text: string | null, lang: Language, unit: YieldUnit = DEFAULT_YIELD_UNIT) {
   if (!text) return "";
   const t = messages[lang];
   if (text === YIELD_RANGE_ERROR) return `${t.range} ${yieldNumber(MAX_YIELD, unit, t.locale, true)} ${unit}.`;

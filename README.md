@@ -2,6 +2,8 @@
 
 [Open FieldYield](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, use Canopy Cover or choose another vegetation index, and enter historical yields. **The Texas NASS and Driscoll Field defaults are for cotton lint only.** Blank years use the selected default.
 
+Type a place name and choose a suggestion, or enter coordinates. Press Enter to use the highlighted result. Place suggestions come from Photon.
+
 ## Can I use another crop?
 
 **FieldYield has been tested only on cotton.** The regression learns from prior harvests, so you can explore other crops. The planting-date rule and seasonal curve may fit them differently.
@@ -37,7 +39,7 @@ The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units
 <details>
 <summary>Hosted API and database</summary>
 
-Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share [rate limits](lib/api-limits.ts) through Postgres. The build applies [migrations](migrations/) when a database is configured. Set `FIELDYIELD_TEST_DATABASE_URL` to an isolated Postgres database to include the concurrency test.
+Yield and imagery requests require [signed viewer identities](lib/api-access.ts) on the hosted app. Public place searches share a guest quota of 40 requests per minute. Postgres enforces [rate limits](lib/api-limits.ts) across instances. The build applies [migrations](migrations/) when a database is configured. Set `FIELDYIELD_TEST_DATABASE_URL` to an isolated Postgres database to include the concurrency test.
 
 </details>
 

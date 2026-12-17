@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 describe("API identity", () => {
-  it("rejects anonymous requests on every API before parsing or upstream work", async () => {
+  it("rejects unverified app tokens on every API before parsing or upstream work", async () => {
     const req = request({ "x-forwarded-for": "192.0.2.20", "x-cursor-app-token": "unverified" });
     const responses = await Promise.all([
       yieldPost(req), geocode(req), searchPost(req),
@@ -171,4 +171,21 @@ it("uses the shared quota and a stable digest across guard instances", async () 
   expect(query).toHaveBeenCalledTimes(2);
   expect(query).toHaveBeenCalledWith(expect.stringContaining("fieldyield_admit"), ["yield", expect.any(Buffer), 8]);
   expect(query.mock.calls[0]).toEqual(query.mock.calls[1]);
+});
+
+it("allows only same-origin guest place searches and shares one quota across addresses", async () => {
+  const guard = createApiGuard(createPreviewLimit());
+  const guest = { "sec-fetch-site": "same-origin" };
+  for (const route of ["yield", "imagery", "tile"] as const) {
+    expect((await guard(request(guest), route))?.status).toBe(401);
+  }
+  expect((await guard(request({}), "geocode"))?.status).toBe(401);
+  expect((await guard(request({ ...guest, "x-cursor-app-token": "unverified" }), "geocode"))?.status).toBe(401);
+  expect((await guard(request({ "sec-fetch-site": "cross-site" }), "geocode"))?.status).toBe(403);
+  expect((await guard(request({ ...guest, ...identity("invalid") }), "geocode"))?.status).toBe(401);
+  for (let i = 0; i < 40; i++) {
+    expect(await guard(request({ ...guest, "x-forwarded-for": "192.0.2." + i }), "geocode")).toBeNull();
+  }
+  expect((await guard(request(guest), "geocode"))?.status).toBe(429);
+  expect(await guard(request(identity(await sign())), "geocode")).toBeNull();
 });

@@ -13,10 +13,11 @@ export async function GET(request: Request) {
   const query = url.searchParams.get("q")?.trim() ?? "";
   if (query.length < 2 || query.length > 120) return Response.json({ places: [] });
   try {
-    const endpoint = `${PHOTON_ORIGIN}/api/?q=${encodeURIComponent(query)}&limit=6&lang=${lang}`;
+    // Photon rejects es and pt. Use the same place names as Nadir and localize countries below.
+    const endpoint = `${PHOTON_ORIGIN}/api/?q=${encodeURIComponent(query)}&limit=6&lang=en`;
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(8_000) });
     if (!response.ok) throw new Error("photon");
-    const places = photonPlaces(await response.json()).slice(0, 6);
+    const places = photonPlaces(await response.json(), lang).slice(0, 6);
     return Response.json({ places }, { headers: { "cache-control": "private, no-store" } });
   } catch {
     return Response.json({ error: "Place search is unavailable. Enter latitude and longitude instead." }, { status: 502 });
