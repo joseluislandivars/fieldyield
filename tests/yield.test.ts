@@ -53,7 +53,7 @@ describe("yield equation", () => {
     expect(readYieldAccept("text/event-stream, application/json")).toBe("sse");
   });
 
-  it("uses Texas NASS by default and Landivar examples when selected", () => {
+  it("uses Texas NASS by default and Driscoll Field when selected", () => {
     const years = [2025, 2024, 2023, 2014];
     const texas = resolveHarvestedYields(years, [], "texas_nass");
     expect(texas.map((row) => row.lbsPerAcre)).toEqual([
@@ -64,10 +64,10 @@ describe("yield equation", () => {
     ]);
     expect(texas[3]?.source).toBe("texas_nass_mean");
     expect(defaultHarvestedYield(2024, 0, "texas_nass").lbsPerAcre).toBe(656);
-    const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "landivar_example");
+    const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "driscoll_field");
     expect(examples.map((row) => row.lbsPerAcre)).toEqual([1380, 1000, 1628, 640, 912, 1224, 1380]);
     expect(examples[1]?.source).toBe("entered");
-    expect(examples[6]?.source).toBe("landivar_example");
+    expect(examples[6]?.source).toBe("driscoll_field");
   });
 
   it("fits a quadratic from 3 or more earlier seasons and a line from exactly 2", () => {
@@ -99,7 +99,7 @@ describe("yield equation", () => {
         { year: 2024, ndvi: 0.6, yield: 2000 },
       ],
       currentNdvi: 0.5,
-      yieldDefault: "landivar_example",
+      yieldDefault: "driscoll_field",
     });
     expect(linear.equation?.kind).toBe("linear");
     expect(linear.equation?.a).toBe(0);
@@ -114,11 +114,11 @@ describe("yield equation", () => {
         { year: 2020, ndvi: 0.6, yield: null },
       ],
       currentNdvi: 0.55,
-      yieldDefault: "landivar_example",
+      yieldDefault: "driscoll_field",
     });
     expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1380, 1559, 1628]);
     expect(landivarFit.equation?.kind).toBe("quadratic");
-    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Landivar example defaults).");
+    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Driscoll Field defaults).");
 
     const short = variedSeasons({
       priors: [{ year: 2025, ndvi: 0.4, yield: 900 }],
@@ -389,7 +389,7 @@ function priorFlats(value: number): SeasonInput[] {
 function variedSeasons(options: {
   priors: { year: number; ndvi: number; yield: number | null }[];
   currentNdvi: number;
-  yieldDefault: "texas_nass" | "landivar_example";
+  yieldDefault: "texas_nass" | "driscoll_field";
 }) {
   return estimateFromObservations({
     seasonDays: 150,

@@ -1,6 +1,7 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
-import { cdseConfigured, readCdseSceneStats, readCdseWindow, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
+import { cdseConfigured, readCdseSceneStats, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
+import { TILE_CLOUD_CAP, fieldCloudFromScl, isClearScl, keepFieldDate, tileCloudAllows } from "@/lib/field-cloud";
 import { addDays, daysBetween, type SeasonWindow, type YearPlanting } from "@/lib/dates";
 import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
@@ -33,8 +34,10 @@ type Scene = {
   nir: string;
   /** Added to DN × 0.0001. Collection 1 needs −0.1. The older COGs already removed it. */
   offset: number;
+  scl?: string;
   /** Set when the scene is a Copernicus JP2. Earth Search scenes leave this empty. */
   grid?: SceneGrid;
+  sclGrid?: SceneGrid;
 };
 
 type PlantingScene = {
@@ -79,15 +82,15 @@ export async function fetchSeasonObservations(
 ): Promise<SeasonFetch> {
   const useCdse = cdseConfigured();
   try {
-    const scenes = await searchScenes(window, ring, cloudPercent, useCdse);
+    const scenes = await searchScenes(window, ring, useCdse);
     if (scenes.length === 0) {
       return { observations: [], upstreamError: false, note: null };
     }
     const chosen = thin(scenes, MAX_DATES);
     const reads = await pool(chosen, 4, async (scene) => {
       try {
-        const zonal = await withTimeout(readYieldNdvi(scene, ring, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
-        if (!zonal) return null;
+        const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
+        if (zonal === "cloudy" || !zonal) return zonal === "cloudy" ? "cloudy" : null;
         const day = daysBetween(window.start, scene.date);
         if (day < 0 || day > daysBetween(window.start, window.end)) return null;
         return { day, ndvi: zonal.mean, pixels: zonal.pixels };
@@ -99,8 +102,8 @@ export async function fetchSeasonObservations(
     const byDay = new Map<number, { sum: number; pixels: number }>();
     let failures = 0;
     for (const read of reads) {
-      if (!read) {
-        failures += 1;
+      if (read === "cloudy" || !read) {
+        if (read !== "cloudy") failures += 1;
         continue;
       }
       const current = byDay.get(read.day) ?? { sum: 0, pixels: 0 };
@@ -112,7 +115,7 @@ export async function fetchSeasonObservations(
       .filter(([, value]) => value.pixels > 0)
       .map(([day, value]) => ({ day, ndvi: value.sum / value.pixels }))
       .sort((a, b) => a.day - b.day);
-    if (useCdse && observations.length === 0) {
+    if (useCdse && observations.length === 0 && failures > 0 && failures === chosen.length) {
       throw new UserError("Copernicus scenes were found, but the field pixels could not be read.");
     }
     return {
@@ -302,14 +305,20 @@ async function readPlantingStats(scene: PlantingScene, ring: LngLat[], buffer: L
   ));
 }
 
-async function readYieldNdvi(scene: Scene, ring: LngLat[], cache?: SceneCache): Promise<{ mean: number; pixels: number } | null> {
-  const stats = await cachedStats(scene.red, cache, () => {
-    const load = scene.grid
-      ? readCdseWindow({ ...scene, grid: scene.grid }, ring)
-      : zonalMeanNdvi(scene.red, scene.nir, ring, scene.offset);
-    return load.then((ndvi) => ({ ndvi, msavi: null }));
-  });
-  return stats?.ndvi ?? null;
+async function readYieldNdvi(
+  scene: Scene,
+  ring: LngLat[],
+  cloudPercent: number,
+  cache?: SceneCache,
+): Promise<{ mean: number; pixels: number } | "cloudy" | null> {
+  const stats = await cachedStats(scene.red, cache, () => (
+    scene.grid
+      ? readCdseSceneStats({ ...scene, grid: scene.grid }, ring, null)
+      : readEarthStats(scene.red, scene.nir, scene.scl ?? null, ring, null, scene.offset)
+  ));
+  if (!stats?.ndvi || stats.fieldCloudPct == null) return stats ? "cloudy" : null;
+  if (!keepFieldDate(stats.fieldCloudPct, stats.ndvi.pixels, cloudPercent)) return "cloudy";
+  return stats.ndvi;
 }
 
 async function cachedStats(key: string, cache: SceneCache | undefined, load: () => Promise<SceneStats | null>): Promise<SceneStats | null> {
@@ -327,11 +336,11 @@ async function cachedStats(key: string, cache: SceneCache | undefined, load: () 
   return pending;
 }
 
-async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number, useCdse: boolean): Promise<Scene[]> {
-  if (useCdse) return searchCdseScenes(window, ring, cloudPercent);
+async function searchScenes(window: SeasonWindow, ring: LngLat[], useCdse: boolean): Promise<Scene[]> {
+  if (useCdse) return searchCdseScenes(window, ring);
   const [collection1, legacy] = await Promise.all([
-    searchCollection("sentinel-2-c1-l2a", window, ring, cloudPercent).catch(() => null),
-    searchCollection("sentinel-2-l2a", window, ring, cloudPercent).catch(() => null),
+    searchCollection("sentinel-2-c1-l2a", window, ring).catch(() => null),
+    searchCollection("sentinel-2-l2a", window, ring).catch(() => null),
   ]);
   if (!collection1 && !legacy) throw new Error("stac");
   const byDate = new Map<string, Scene>();
@@ -344,13 +353,12 @@ async function searchCollection(
   collection: SceneCollection,
   window: SeasonWindow,
   ring: LngLat[],
-  cloudPercent: number,
 ): Promise<Scene[]> {
   const body = {
     collections: [collection],
     intersects: { type: "Polygon", coordinates: [ring] },
     datetime: `${window.start}T00:00:00Z/${addDays(window.end, 0)}T23:59:59Z`,
-    query: { "eo:cloud_cover": { lte: cloudPercent } },
+    query: { "eo:cloud_cover": { lte: TILE_CLOUD_CAP } },
     limit: 100,
     fields: {
       include: [
@@ -359,6 +367,7 @@ async function searchCollection(
         "properties.eo:cloud_cover",
         "assets.red.href",
         "assets.nir.href",
+        "assets.scl.href",
         "assets.red.raster:bands",
       ],
     },
@@ -376,6 +385,7 @@ async function searchCollection(
       assets?: {
         red?: { href?: string; "raster:bands"?: { offset?: number }[] };
         nir?: { href?: string };
+        scl?: { href?: string };
       };
     }[];
   };
@@ -385,31 +395,24 @@ async function searchCollection(
     const cloud = feature.properties?.["eo:cloud_cover"];
     const red = feature.assets?.red?.href;
     const nir = feature.assets?.nir?.href;
+    const scl = feature.assets?.scl?.href;
     const stacOffset = feature.assets?.red?.["raster:bands"]?.[0]?.offset;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cloudPercent) continue;
-    if (!red || !nir || !isCogHref(red) || !isCogHref(nir)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !tileCloudAllows(typeof cloud === "number" ? cloud : null)) continue;
+    if (!red || !nir || !scl || !isCogHref(red) || !isCogHref(nir) || !isCogHref(scl)) continue;
+    const tileCloud = typeof cloud === "number" ? cloud : TILE_CLOUD_CAP;
     const existing = byDate.get(date);
-    if (!existing || cloud < existing.cloud) {
+    if (!existing || tileCloud < existing.cloud) {
       byDate.set(date, {
         date,
-        cloud,
+        cloud: tileCloud,
         red,
         nir,
+        scl,
         offset: reflectanceOffset(collection, typeof stacOffset === "number" ? stacOffset : null),
       });
     }
   }
   return [...byDate.values()];
-}
-
-async function zonalMeanNdvi(
-  redHref: string,
-  nirHref: string,
-  ring: LngLat[],
-  offset: number,
-): Promise<{ mean: number; pixels: number } | null> {
-  const stats = await readEarthStats(redHref, nirHref, null, ring, null, offset);
-  return stats?.ndvi ?? null;
 }
 
 async function readEarthStats(
@@ -449,13 +452,13 @@ async function readEarthStats(
   const projectedBuffer = buffer ? projectRing(buffer, epsg) : null;
   let sclSamples: ArrayLike<number> | null = null;
   let sclFrame: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number } | null = null;
-  if (sclHref && projectedBuffer) {
+  if (sclHref) {
     const sclImage = await openImage(sclHref);
     const sclBox = sclImage.getBoundingBox();
     const sclWidth = sclImage.getWidth();
     const sclHeight = sclImage.getHeight();
-    const sclCols = projectedBuffer.map((point) => ((point[0] - sclBox[0]) / (sclBox[2] - sclBox[0])) * sclWidth);
-    const sclRows = projectedBuffer.map((point) => ((sclBox[3] - point[1]) / (sclBox[3] - sclBox[1])) * sclHeight);
+    const sclCols = projected.map((point) => ((point[0] - sclBox[0]) / (sclBox[2] - sclBox[0])) * sclWidth);
+    const sclRows = projected.map((point) => ((sclBox[3] - point[1]) / (sclBox[3] - sclBox[1])) * sclHeight);
     const sclLeft = clamp(Math.floor(Math.min(...sclCols)), 0, sclWidth - 1);
     const sclRight = clamp(Math.ceil(Math.max(...sclCols)), sclLeft + 1, sclWidth);
     const sclTop = clamp(Math.floor(Math.min(...sclRows)), 0, sclHeight - 1);
@@ -484,6 +487,7 @@ async function readEarthStats(
   }
   let sum = 0;
   let pixels = 0;
+  const sclCodes: number[] = [];
   const redInside: number[] = [];
   const nirInside: number[] = [];
   const sclInside: number[] = [];
@@ -496,16 +500,15 @@ async function readEarthStats(
       const srcRow = top + ((row + 0.5) / outH) * (bottom - top);
       const x = minX + (srcCol / width) * (maxX - minX);
       const y = maxY - (srcRow / height) * (maxY - minY);
-      if (projectedBuffer && sclSamples && sclFrame && pointInRing(x, y, projectedBuffer)) {
-        const sclCol = Math.round((((x - sclFrame.minX) / (sclFrame.maxX - sclFrame.minX)) * sclFrame.width) - 0.5);
-        const sclRow = Math.round((((sclFrame.maxY - y) / (sclFrame.maxY - sclFrame.minY)) * sclFrame.height) - 0.5);
-        const sclValue = sclCol < 0 || sclRow < 0 || sclCol >= sclFrame.width || sclRow >= sclFrame.height
-          ? 0
-          : Number(sclSamples[sclRow * sclFrame.width + sclCol]);
+      const inField = pointInRing(x, y, projected);
+      const sclValue = sclSamples && sclFrame && inField ? sampleScl(sclSamples, sclFrame, x, y) : null;
+      if (sclValue != null) sclCodes.push(sclValue);
+      if (projectedBuffer && sclValue != null && pointInRing(x, y, projectedBuffer)) {
         redInside.push(redDn);
         nirInside.push(nirDn);
         sclInside.push(sclValue);
       }
+      if (sclValue != null && !isClearScl(sclValue)) continue;
       if (!Number.isFinite(redDn) || !Number.isFinite(nirDn) || redDn === 0 || nirDn === 0) continue;
       const red = redDn * SCALE + offset;
       const nir = nirDn * SCALE + offset;
@@ -513,14 +516,27 @@ async function readEarthStats(
       if (!Number.isFinite(denom) || denom === 0) continue;
       const ndvi = (nir - red) / denom;
       if (!Number.isFinite(ndvi) || ndvi < -1 || ndvi > 1) continue;
-      if (!pointInRing(x, y, projected)) continue;
+      if (!inField) continue;
       sum += ndvi;
       pixels += 1;
     }
   }
+  const cloud = sclSamples ? fieldCloudFromScl(sclCodes) : null;
   const ndvi = pixels < 3 ? null : { mean: sum / pixels, pixels };
   const msavi = projectedBuffer && sclSamples ? medianMsavi(redInside, nirInside, sclInside, offset) : null;
-  return { ndvi, msavi };
+  return { ndvi, msavi, fieldCloudPct: cloud?.fieldCloudPct ?? null };
+}
+
+function sampleScl(
+  samples: ArrayLike<number>,
+  frame: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number },
+  x: number,
+  y: number,
+): number {
+  const sclCol = Math.round((((x - frame.minX) / (frame.maxX - frame.minX)) * frame.width) - 0.5);
+  const sclRow = Math.round((((frame.maxY - y) / (frame.maxY - frame.minY)) * frame.height) - 0.5);
+  if (sclCol < 0 || sclRow < 0 || sclCol >= frame.width || sclRow >= frame.height) return 0;
+  return Number(samples[sclRow * frame.width + sclCol]);
 }
 
 async function openImage(href: string) {

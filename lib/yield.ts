@@ -48,15 +48,15 @@ export const LANDIVAR_2019_MODELED_NDVI = [
 /**
  * Harvested lint yields from the Honduras sheet, in lbs/acre, beside R Avg
  * 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Their mean is 1,223.833… lbs/acre.
- * These are Dr. Landivar's example, not a field the user drew.
+ * The Driscoll Field preset uses these values in order. They are not a field the user drew.
  * Not column T (80, 85, 100, 45, 65, which averages 75).
  * Assigned in this order across included earlier seasons. The list repeats only after six seasons.
  */
 export const LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE = [1380, 1559, 1628, 640, 912, 1224] as const;
 
-export type YieldDefaultSet = "texas_nass" | "landivar_example";
+export type YieldDefaultSet = "texas_nass" | "driscoll_field";
 
-export type HarvestedYieldSource = "entered" | "texas_nass" | "texas_nass_mean" | "landivar_example";
+export type HarvestedYieldSource = "entered" | "texas_nass" | "texas_nass_mean" | "driscoll_field";
 
 export type HarvestedYield = {
   year: number;
@@ -77,10 +77,10 @@ export function defaultHarvestedYield(
   earlierIndex: number,
   set: YieldDefaultSet,
 ): { lbsPerAcre: number; source: Exclude<HarvestedYieldSource, "entered"> } {
-  if (set === "landivar_example") {
+  if (set === "driscoll_field") {
     const series = LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE;
     const index = earlierIndex >= series.length ? earlierIndex % series.length : earlierIndex;
-    return { lbsPerAcre: series[index] ?? series[0], source: "landivar_example" };
+    return { lbsPerAcre: series[index] ?? series[0], source: "driscoll_field" };
   }
   const listed = TEXAS_NASS_LINT_LBS_PER_ACRE[year];
   if (listed != null) return { lbsPerAcre: listed, source: "texas_nass" };
@@ -381,7 +381,7 @@ function describeFit(
   if (kind === "unavailable") return "The yield equation could not be fit yet.";
   const entered = paired.filter((row) => row.source === "entered").length;
   const defaults = paired.length - entered;
-  const name = set === "texas_nass" ? "Texas NASS defaults" : "Landivar example defaults";
+  const name = set === "texas_nass" ? "Texas NASS defaults" : "Driscoll Field defaults";
   const line = entered === 0
     ? `Fit from ${paired.length} earlier seasons (${name})`
     : defaults === 0

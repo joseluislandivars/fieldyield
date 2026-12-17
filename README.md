@@ -21,8 +21,8 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield 
 3. Set the planting date. That date is day 0 only for the year you type. Days after planting are counted from each year's own planting date.
 4. Optionally list the earlier years to include, such as `2020, 2022, 2024`. Leave that box blank to use this season and the previous five. The planting date still sets this season if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the listed years other than the planting year.
 5. Leave the season at 150 days, or change the season length. **150 days is only a rough Texas cotton season.** Each included year runs from its planting date through that many days.
-6. Set the cloud-cover limit. It starts at **25 percent**. Yield dates cloudier than that are dropped. Planting-date estimates do not use this limit.
-7. Harvested yield, in **lbs/acre**, starts from Texas NASS for that year, or from Dr. Landivar's example series if you switch to it. A number you type replaces that year. One default is always selected.
+6. Set the cloud-cover limit. It starts at **25 percent**. A yield date is kept when cloud inside the field is within that limit. Planting-date estimates do not use this limit.
+7. Harvested yield, in **lbs/acre**, starts from Texas NASS for that year, or from Driscoll Field if you switch to it. A number you type replaces that year. One default is always selected.
 
 Other included years get a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If the estimate cannot be made, that year uses the month and day you entered and is labeled **Fallback**. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**.
 
@@ -39,7 +39,7 @@ If the satellite service fails, the page says the numbers are **sample data**.
 
 For the drawn field, FieldYield reads Sentinel-2 Level-2A. When the read-only Copernicus Data Space S3 keys are set on the server, it lists scenes from the Copernicus catalog and reads the red and near-infrared pixels from that archive. Processing baseline 04.00 and newer applies the −0.1 reflectance offset once. Until both keys are set, it keeps using Element 84 Earth Search: Collection 1, and the older public COGs when Collection 1 has no clear date, without applying −0.1 a second time.
 
-NDVI is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
+NDVI is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each date is the average NDVI of the clear pixels inside the field. Cloud inside the field is Sentinel-2 classes 3, 8, 9, and 10. The scene's tile cloud cover is not the limit.
 
 That is done for this season, from the planting date you enter, and for the earlier years you list. Each other year first gets its own planting date: Sentinel-2 scenes from day-of-year 40 through 175, without the yield cloud limit, keeping the newest processing baseline when a date was reprocessed. The field is pulled in 18 meters. Pixels must be vegetation or bare soil, at least 70 percent of the buffered field, and the field median MSAVI2 has to rise 0.05 after the spring minimum. The planting date is that crossing minus 40 days. Left blank, the years are the current season and the **five earlier seasons**.
 

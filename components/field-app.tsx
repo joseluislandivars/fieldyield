@@ -407,7 +407,7 @@ export function FieldApp() {
         <h2>Harvested yield (lbs/acre)</h2>
         <div className="choice" role="radiogroup" aria-label="Harvested yield default">
           <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>Texas NASS</button>
-          <button type="button" aria-pressed={yieldDefault === "landivar_example"} onClick={() => setYieldDefault("landivar_example")}>Landivar examples</button>
+          <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>Driscoll Field</button>
         </div>
         {years.map((year, index) => (
           <label className="field" key={year}>
@@ -467,7 +467,7 @@ function Results({ payload }: { payload: YieldPayload }) {
       {estimate.equation ? <p className="help">{equationText(estimate.equation)}</p> : null}
       <h2>NDVI</h2>
       <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} />
-      <SeasonTable curves={estimate.curves} plantings={payload.plantingDates} spans={payload.seasonSpans} estimate={estimate} />
+      <SeasonTable curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} />
       <h2>5-day comparison</h2>
       <div className="table-scroll">
         <table className="dense">
@@ -499,12 +499,10 @@ function Results({ payload }: { payload: YieldPayload }) {
 
 function SeasonTable({
   curves,
-  plantings,
   spans,
   estimate,
 }: {
   curves: SeasonCurve[];
-  plantings: YearPlanting[];
   spans: { year: number; start: string; end: string }[];
   estimate: Estimate;
 }) {
@@ -514,7 +512,6 @@ function SeasonTable({
         <thead>
           <tr>
             <th>Year</th>
-            <th>Planting</th>
             <th>Season</th>
             <th className="num">Clear</th>
             <th className="num">Fit</th>
@@ -524,14 +521,12 @@ function SeasonTable({
         </thead>
         <tbody>
           {curves.map((curve) => {
-            const planting = plantings.find((row) => row.year === curve.year);
             const span = spans.find((row) => row.year === curve.year);
             const harvested = estimate.harvestedYields.find((row) => row.year === curve.year);
             const yieldLbs = curve.kind === "current" ? estimate.predictedLbsPerAcre : harvested?.lbsPerAcre ?? null;
             return (
               <tr key={curve.year}>
                 <td className={curve.kind === "current" ? "year-current" : undefined}>{curve.year}</td>
-                <td>{planting ? monthDay(planting.date) : "—"}</td>
                 <td>{span ? `${monthDay(span.start)} - ${monthDay(span.end)}` : "—"}</td>
                 <td className="num">{curve.clearDates}</td>
                 <td className="num">{curve.ok && curve.r2 != null ? curve.r2.toFixed(2) : "—"}</td>
