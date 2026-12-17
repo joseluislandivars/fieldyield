@@ -409,12 +409,12 @@ export function FieldApp() {
           <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>Texas NASS</button>
           <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>Driscoll Field</button>
         </div>
-        {years.map((year, index) => (
+        {years.map((year) => (
           <label className="field" key={year}>
             {year}
             <input
               inputMode="decimal"
-              placeholder={String(defaultHarvestedYield(year, index, yieldDefault).lbsPerAcre)}
+              placeholder={String(defaultHarvestedYield(year, yieldDefault).lbsPerAcre)}
               value={yields[year] ?? ""}
               onChange={(event) => setYields((current) => ({ ...current, [year]: event.target.value }))}
             />
@@ -570,7 +570,7 @@ function YieldComparison({ comparison }: { comparison: NonNullable<Estimate["yie
   const gap = comparison.differenceLbsPerAcre;
   return (
     <div className="stat">
-      <div className="stat-label">Earlier-season average</div>
+      <div className="stat-label">Historical average</div>
       <div className="stat-value">{formatLbsPerAcre(comparison.averageLbsPerAcre)}</div>
       {gap == null || comparison.relation == null ? null : (
         <p className="help">{formatLbsPerAcre(Math.abs(gap))} {comparison.relation}.</p>

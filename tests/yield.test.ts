@@ -12,8 +12,10 @@ import {
   formatVersusFieldAverage,
 } from "@/lib/format";
 import {
+  DRISCOLL_FIELD_LINT_LBS_PER_ACRE,
+  DRISCOLL_FIELD_MEAN_LBS_PER_ACRE,
   LANDIVAR_2019_MODELED_NDVI,
-  LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE,
+  LINEAR_FIT_NOTE,
   TEXAS_NASS_LINT_LBS_PER_ACRE,
   TEXAS_NASS_MEAN_LBS_PER_ACRE,
   average,
@@ -45,7 +47,17 @@ describe("2019 R Avg", () => {
 describe("yield equation", () => {
   it("has no hardcoded video equation", () => {
     expect("VIDEO_EQUATION" in yieldMath).toBe(false);
-    expect([...LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE]).toEqual([1380, 1559, 1628, 640, 912, 1224]);
+    expect(DRISCOLL_FIELD_LINT_LBS_PER_ACRE).toEqual({
+      2019: 1380,
+      2020: 1559,
+      2021: 1628,
+      2022: 640,
+      2023: 912,
+      2024: 1071,
+      2025: 1410,
+      2026: 957,
+    });
+    expect(DRISCOLL_FIELD_MEAN_LBS_PER_ACRE).toBe(1195);
     expect(TEXAS_NASS_MEAN_LBS_PER_ACRE).toBe(685);
     expect(readYieldAccept(null)).toBe("json");
     expect(readYieldAccept("application/json")).toBe("json");
@@ -63,15 +75,18 @@ describe("yield equation", () => {
       685,
     ]);
     expect(texas[3]?.source).toBe("texas_nass_mean");
-    expect(defaultHarvestedYield(2024, 0, "texas_nass").lbsPerAcre).toBe(656);
+    expect(defaultHarvestedYield(2024, "texas_nass").lbsPerAcre).toBe(656);
+    expect(defaultHarvestedYield(2024, "driscoll_field")).toEqual({ lbsPerAcre: 1071, source: "driscoll_field" });
+    expect(defaultHarvestedYield(2018, "driscoll_field")).toEqual({ lbsPerAcre: 1195, source: "driscoll_field_mean" });
     const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "driscoll_field");
-    expect(examples.map((row) => row.lbsPerAcre)).toEqual([1380, 1000, 1628, 640, 912, 1224, 1380]);
+    expect(examples.map((row) => row.lbsPerAcre)).toEqual([1071, 1000, 1559, 1195, 1195, 1195, 1410]);
     expect(examples[1]?.source).toBe("entered");
+    expect(examples[3]?.source).toBe("driscoll_field_mean");
     expect(examples[6]?.source).toBe("driscoll_field");
   });
 
-  it("fits a quadratic from 3 or more earlier seasons and a line from exactly 2", () => {
-    const quadratic = variedSeasons({
+  it("fits a quadratic from 4 or more earlier seasons and a line from 2 or 3", () => {
+    const lineOfThree = variedSeasons({
       priors: [
         { year: 2025, ndvi: 0.4, yield: null },
         { year: 2024, ndvi: 0.55, yield: 1400 },
@@ -80,17 +95,18 @@ describe("yield equation", () => {
       currentNdvi: 0.5,
       yieldDefault: "texas_nass",
     });
-    expect(quadratic.equation?.kind).toBe("quadratic");
-    expect(quadratic.fitNote).toBe("Fit from 1 entered + 2 Texas NASS defaults.");
-    expect(quadratic.harvestedYields.map((row) => [row.year, row.source, row.lbsPerAcre])).toEqual([
+    expect(lineOfThree.equation?.kind).toBe("linear");
+    expect(lineOfThree.fitNote).toBe(LINEAR_FIT_NOTE);
+    expect(lineOfThree.harvestedYields.map((row) => [row.year, row.source, row.lbsPerAcre])).toEqual([
       [2025, "texas_nass", 628],
       [2024, "entered", 1400],
       [2023, "texas_nass", 618],
     ]);
-    expect(quadratic.predictedLbsPerAcre).not.toBeNull();
-    expect(quadratic.yieldComparison?.enteredCount).toBe(1);
-    expect(quadratic.yieldComparison?.defaultCount).toBe(2);
-    const onAPoint = lintYieldLbsPerAcre(quadratic.curves.find((curve) => curve.year === 2024)?.rAvg ?? 0, quadratic.equation ?? { a: 0, b: 0, c: 0 });
+    expect(lineOfThree.predictedLbsPerAcre).not.toBeNull();
+    expect(lineOfThree.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
+    expect(lineOfThree.yieldComparison?.enteredCount).toBe(1);
+    expect(lineOfThree.yieldComparison?.defaultCount).toBe(2);
+    const onAPoint = lintYieldLbsPerAcre(lineOfThree.curves.find((curve) => curve.year === 2024)?.rAvg ?? 0, lineOfThree.equation ?? { a: 0, b: 0, c: 0 });
     expect(onAPoint).toBeGreaterThan(0);
 
     const linear = variedSeasons({
@@ -104,8 +120,8 @@ describe("yield equation", () => {
     expect(linear.equation?.kind).toBe("linear");
     expect(linear.equation?.a).toBe(0);
     expect(linear.predictedLbsPerAcre).toBeCloseTo(1500, 0);
-    expect(linear.fitNote).toMatch(/Fit from 2 earlier seasons \(entered\)/);
-    expect(linear.fitNote).toMatch(/A quadratic needs 3 or more earlier seasons/);
+    expect(linear.fitNote).toBe(LINEAR_FIT_NOTE);
+    expect(linear.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
     expect(linear.yieldComparison?.averageLbsPerAcre).toBe(1500);
     const landivarFit = variedSeasons({
       priors: [
@@ -116,9 +132,9 @@ describe("yield equation", () => {
       currentNdvi: 0.55,
       yieldDefault: "driscoll_field",
     });
-    expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1380, 1559, 1628]);
-    expect(landivarFit.equation?.kind).toBe("quadratic");
-    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Driscoll Field defaults).");
+    expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1071, 640, 1559]);
+    expect(landivarFit.equation?.kind).toBe("linear");
+    expect(landivarFit.fitNote).toBe(LINEAR_FIT_NOTE);
 
     const short = variedSeasons({
       priors: [{ year: 2025, ndvi: 0.4, yield: 900 }],
@@ -142,6 +158,67 @@ describe("yield equation", () => {
     expect(degenerate.equation).toBeNull();
     expect(degenerate.predictedLbsPerAcre).toBeNull();
     expect(degenerate.fitNote).toBe("The yield equation could not be fit yet.");
+  });
+
+  it("keeps a three-season line at or above 0 and hides that line once four seasons use a quadratic", () => {
+    const three = variedSeasons({
+      priors: [
+        { year: 2020, ndvi: 0.399, yield: 1559 },
+        { year: 2022, ndvi: 0.296, yield: 640 },
+        { year: 2024, ndvi: 0.407, yield: 1071 },
+      ],
+      currentNdvi: 0.469,
+      yieldDefault: "texas_nass",
+    });
+    expect(three.curves.find((curve) => curve.year === 2020)?.rAvg).toBeCloseTo(0.399, 3);
+    expect(three.equation?.kind).toBe("linear");
+    expect(three.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
+    expect(three.predictedLbsPerAcre).toBeCloseTo(1702.8, 0);
+    expect(three.fitNote).toBe(LINEAR_FIT_NOTE);
+
+    const four = variedSeasons({
+      priors: [
+        { year: 2021, ndvi: 0.3, yield: 750 },
+        { year: 2022, ndvi: 0.4, yield: 1150 },
+        { year: 2023, ndvi: 0.5, yield: 1150 },
+        { year: 2024, ndvi: 0.6, yield: 750 },
+      ],
+      currentNdvi: 0.8,
+      yieldDefault: "texas_nass",
+    });
+    expect(four.equation?.kind).toBe("linear");
+    expect(four.equation?.a).toBe(0);
+    expect(four.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
+    expect(four.predictedLbsPerAcre).toBeCloseTo(950, 0);
+    expect(four.fitNote).toBe("Fit from 4 earlier seasons (entered).");
+    expect(four.fitNote).not.toContain("Linear fit");
+
+    const held = variedSeasons({
+      priors: [
+        { year: 2021, ndvi: 0.35, yield: 700 },
+        { year: 2022, ndvi: 0.45, yield: 900 },
+        { year: 2023, ndvi: 0.55, yield: 1100 },
+        { year: 2024, ndvi: 0.65, yield: 1300 },
+      ],
+      currentNdvi: 0.5,
+      yieldDefault: "texas_nass",
+    });
+    expect(held.equation?.kind).toBe("quadratic");
+    expect(held.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
+    expect(held.fitNote).not.toContain("Linear fit");
+
+    const clamped = variedSeasons({
+      priors: [
+        { year: 2024, ndvi: 0.4, yield: 400 },
+        { year: 2023, ndvi: 0.5, yield: 200 },
+        { year: 2022, ndvi: 0.6, yield: 10 },
+      ],
+      currentNdvi: 1.1,
+      yieldDefault: "texas_nass",
+    });
+    expect(clamped.equation?.kind).toBe("linear");
+    expect(clamped.predictedLbsPerAcre).toBe(0);
+    expect(clamped.fitNote).toBe(LINEAR_FIT_NOTE);
   });
 });
 
@@ -203,7 +280,7 @@ describe("field average percent", () => {
     expect(withYields.series.some((point) => point.day > 30 && point.includedInPercent)).toBe(false);
   });
 
-  it("refits the quadratic only when at least three earlier seasons have both R Avg and a yield", () => {
+  it("fits a quadratic when at least four earlier seasons have both R Avg and a yield", () => {
     const result = estimateFromObservations({
       seasonDays: 150,
       todayDaysAfterPlanting: 150,
@@ -222,7 +299,8 @@ describe("field average percent", () => {
       ],
     });
     expect(result.equation?.kind).toBe("quadratic");
-    expect(result.predictedLbsPerAcre).not.toBeNull();
+    expect(result.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
+    expect(result.fitNote).not.toContain("Linear fit");
     const blank = estimateFromObservations({
       seasonDays: 150,
       todayDaysAfterPlanting: 150,
@@ -238,6 +316,7 @@ describe("field average percent", () => {
     });
     expect(blank.equation?.kind).toBe("quadratic");
     expect(blank.fitNote).toMatch(/Texas NASS defaults/);
+    expect(blank.fitNote).not.toContain("Linear fit");
     expect(blank.percent).toBeCloseTo(result.percent as number, 6);
   });
 

@@ -46,17 +46,27 @@ export const LANDIVAR_2019_MODELED_NDVI = [
 ] as const;
 
 /**
- * Harvested lint yields from the Honduras sheet, in lbs/acre, beside R Avg
- * 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Their mean is 1,223.833… lbs/acre.
- * The Driscoll Field preset uses these values in order. They are not a field the user drew.
- * Not column T (80, 85, 100, 45, 65, which averages 75).
- * Assigned in this order across included earlier seasons. The list repeats only after six seasons.
+ * Driscoll Field harvested lint yield by year, lbs/acre.
+ * A year outside 2019–2026 uses the stated mean. A typed yield replaces that year.
  */
-export const LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE = [1380, 1559, 1628, 640, 912, 1224] as const;
+export const DRISCOLL_FIELD_LINT_LBS_PER_ACRE: Readonly<Record<number, number>> = {
+  2019: 1380,
+  2020: 1559,
+  2021: 1628,
+  2022: 640,
+  2023: 912,
+  2024: 1071,
+  2025: 1410,
+  2026: 957,
+};
+
+export const DRISCOLL_FIELD_MEAN_LBS_PER_ACRE = 1195;
+
+export const LINEAR_FIT_NOTE = "Linear fit (4+ earlier seasons needed for quadratic).";
 
 export type YieldDefaultSet = "texas_nass" | "driscoll_field";
 
-export type HarvestedYieldSource = "entered" | "texas_nass" | "texas_nass_mean" | "driscoll_field";
+export type HarvestedYieldSource = "entered" | "texas_nass" | "texas_nass_mean" | "driscoll_field" | "driscoll_field_mean";
 
 export type HarvestedYield = {
   year: number;
@@ -74,13 +84,12 @@ export function readYieldAccept(header: string | null): "json" | "ndjson" | "sse
 /** Blank years use the selected default. A typed yield replaces that year. */
 export function defaultHarvestedYield(
   year: number,
-  earlierIndex: number,
   set: YieldDefaultSet,
 ): { lbsPerAcre: number; source: Exclude<HarvestedYieldSource, "entered"> } {
   if (set === "driscoll_field") {
-    const series = LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE;
-    const index = earlierIndex >= series.length ? earlierIndex % series.length : earlierIndex;
-    return { lbsPerAcre: series[index] ?? series[0], source: "driscoll_field" };
+    const listed = DRISCOLL_FIELD_LINT_LBS_PER_ACRE[year];
+    if (listed != null) return { lbsPerAcre: listed, source: "driscoll_field" };
+    return { lbsPerAcre: DRISCOLL_FIELD_MEAN_LBS_PER_ACRE, source: "driscoll_field_mean" };
   }
   const listed = TEXAS_NASS_LINT_LBS_PER_ACRE[year];
   if (listed != null) return { lbsPerAcre: listed, source: "texas_nass" };
@@ -92,10 +101,10 @@ export function resolveHarvestedYields(
   entered: readonly { year: number; lbsPerAcre: number }[],
   set: YieldDefaultSet,
 ): HarvestedYield[] {
-  return earlierYears.map((year, index) => {
+  return earlierYears.map((year) => {
     const typed = entered.find((row) => row.year === year && Number.isFinite(row.lbsPerAcre));
     if (typed) return { year, lbsPerAcre: typed.lbsPerAcre, source: "entered" as const };
-    return { year, ...defaultHarvestedYield(year, index, set) };
+    return { year, ...defaultHarvestedYield(year, set) };
   });
 }
 
@@ -247,7 +256,7 @@ export function fitPolynomial(
 export function fitYieldQuadratic(
   points: readonly { rAvg: number; lbsPerAcre: number }[],
 ): YieldEquation | null {
-  if (points.length < 3) return null;
+  if (points.length < 4) return null;
   const fit = fitPolynomial(
     points.map((point) => ({ x: point.rAvg, y: point.lbsPerAcre })),
     2,
@@ -264,7 +273,7 @@ export function fitYieldQuadratic(
 export function fitYieldLinear(
   points: readonly { rAvg: number; lbsPerAcre: number }[],
 ): YieldEquation | null {
-  if (points.length !== 2) return null;
+  if (points.length < 2) return null;
   const fit = fitPolynomial(
     points.map((point) => ({ x: point.rAvg, y: point.lbsPerAcre })),
     1,
@@ -324,12 +333,13 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     if (!yieldRow || curve.rAvg == null) return [];
     return [{ rAvg: curve.rAvg, lbsPerAcre: yieldRow.lbsPerAcre, source: yieldRow.source }];
   });
-  const equation = paired.length >= 3 ? fitYieldQuadratic(paired) : paired.length === 2 ? fitYieldLinear(paired) : null;
-  const fitNote = describeFit(paired, defaultSet, equation?.kind ?? "unavailable");
-
   const currentRAvg = current?.ok ? current.rAvg : null;
-  const predictedLbsPerAcre =
+  const chosen = chooseYieldEquation(paired, currentRAvg);
+  const equation = chosen?.equation ?? null;
+  const fitNote = chosen?.fitNote ?? "The yield equation could not be fit yet.";
+  const rawPrediction =
     equation == null || currentRAvg == null || !Number.isFinite(currentRAvg) ? null : lintYieldLbsPerAcre(currentRAvg, equation);
+  const predictedLbsPerAcre = rawPrediction == null ? null : Math.max(0, rawPrediction);
 
   const comparisonAverage = equation ? average(paired.map((row) => row.lbsPerAcre)) : null;
   const difference =
@@ -364,7 +374,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
             enteredCount,
             defaultCount: paired.length - enteredCount,
             defaultSet,
-            usedMean: paired.some((row) => row.source === "texas_nass_mean"),
+            usedMean: paired.some((row) => row.source === "texas_nass_mean" || row.source === "driscoll_field_mean"),
             differenceLbsPerAcre: difference,
             relation,
           },
@@ -373,23 +383,63 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
   };
 }
 
-function describeFit(
-  paired: readonly { source: HarvestedYieldSource }[],
-  set: YieldDefaultSet,
-  kind: "quadratic" | "linear" | "unavailable",
-): string {
-  if (kind === "unavailable") return "The yield equation could not be fit yet.";
+function chooseYieldEquation(
+  paired: readonly { rAvg: number; lbsPerAcre: number; source: HarvestedYieldSource }[],
+  currentRAvg: number | null,
+): { equation: YieldEquation; fitNote: string } | null {
+  if (paired.length < 2) return null;
+  const linear = fitYieldLinear(paired);
+  if (paired.length < 4) {
+    if (!linear) return null;
+    return { equation: linear, fitNote: LINEAR_FIT_NOTE };
+  }
+  const quadratic = fitYieldQuadratic(paired);
+  const useLine = quadratic == null || quadraticFallsBelowZero(quadratic, paired, currentRAvg);
+  const equation = useLine ? linear : quadratic;
+  if (!equation) return null;
+  return { equation, fitNote: describeFit(paired) };
+}
+
+/** A quadratic that predicts below 0, or that crosses below 0 outside the historical R Avg range, is not used. */
+function quadraticFallsBelowZero(
+  equation: YieldEquation,
+  paired: readonly { rAvg: number }[],
+  currentRAvg: number | null,
+): boolean {
+  if (currentRAvg == null || !Number.isFinite(currentRAvg)) return false;
+  if (lintYieldLbsPerAcre(currentRAvg, equation) < 0) return true;
+  const lows = paired.map((point) => point.rAvg);
+  const lo = Math.min(...lows);
+  const hi = Math.max(...lows);
+  if (currentRAvg >= lo && currentRAvg <= hi) return false;
+  const edge = currentRAvg < lo ? lo : hi;
+  return quadraticMin(equation, edge, currentRAvg) < 0;
+}
+
+function quadraticMin(equation: YieldEquation, left: number, right: number): number {
+  const start = Math.min(left, right);
+  const end = Math.max(left, right);
+  let min = Math.min(lintYieldLbsPerAcre(start, equation), lintYieldLbsPerAcre(end, equation));
+  if (equation.a !== 0) {
+    const vertex = -equation.b / (2 * equation.a);
+    if (vertex > start && vertex < end) min = Math.min(min, lintYieldLbsPerAcre(vertex, equation));
+  }
+  return min;
+}
+
+function describeFit(paired: readonly { source: HarvestedYieldSource }[]): string {
   const entered = paired.filter((row) => row.source === "entered").length;
   const defaults = paired.length - entered;
-  const name = set === "texas_nass" ? "Texas NASS defaults" : "Driscoll Field defaults";
+  const usesDriscoll = paired.some((row) => row.source === "driscoll_field" || row.source === "driscoll_field_mean");
+  const name = usesDriscoll ? "Driscoll Field defaults" : "Texas NASS defaults";
   const line = entered === 0
     ? `Fit from ${paired.length} earlier seasons (${name})`
     : defaults === 0
       ? `Fit from ${entered} earlier seasons (entered)`
       : `Fit from ${entered} entered + ${defaults} ${name}`;
   const extras: string[] = [];
-  if (kind === "linear") extras.push("A quadratic needs 3 or more earlier seasons");
   if (paired.some((row) => row.source === "texas_nass_mean")) extras.push("Years outside 2015–2025 use 685 lbs/acre");
+  if (paired.some((row) => row.source === "driscoll_field_mean")) extras.push("Years outside 2019–2026 use 1195 lbs/acre");
   return extras.length === 0 ? `${line}.` : `${line}. ${extras.join(". ")}.`;
 }
 
