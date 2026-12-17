@@ -868,3 +868,6 @@ td.num {
   padding: 0;
 }
 .map-root .maplibregl-ctrl-attrib-button { width: 28px; height: 28px; top: 0; right: 0; }
+
+.crop-guide summary { cursor: pointer; font-weight: 500; color: var(--ink); }
+.crop-guide p { margin: 5px 0 0; line-height: 1.45; }

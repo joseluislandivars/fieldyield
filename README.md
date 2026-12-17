@@ -2,6 +2,12 @@
 
 [Open FieldYield](https://fieldyield.apps.grok.bot) to estimate cotton lint yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, choose a vegetation index, and enter historical yields. Blank years use the selected Texas NASS or Driscoll Field preset.
 
+## Can I use another crop?
+
+**FieldYield has been tested only on cotton.** The regression learns from prior harvests, so you can explore other crops. The planting-date rule and seasonal curve may fit them differently. The interface and PNG still refer to cotton lint.
+
+Choose years when the same crop grew in this field. Enter every historical yield in the same unit, since blanks use cotton defaults. Check the planting date and season length. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
+
 ## Example output
 
 Both charts use simulated observations and the same three past harvests. Blue shows the 2026 curve. The dashed line averages all four seasons.
@@ -41,7 +47,7 @@ Keep the terminal open while you work. Press **Ctrl+C** to stop.
 
 The first launch needs internet access and can take several minutes. The launcher uses Node.js 24 if installed. Otherwise it downloads and verifies a copy in this folder. Reopen the same launcher to use the saved build.
 
-**Manual setup** requires [Node.js 24](https://nodejs.org/). If you use nvm, run `nvm install` and `nvm use` in the extracted folder first.
+**Manual setup** requires [Node.js 24](https://nodejs.org/). With nvm, run `nvm use 24` before `npm ci` in each new terminal. If needed, run `nvm install 24` first.
 
 ```sh
 npm ci

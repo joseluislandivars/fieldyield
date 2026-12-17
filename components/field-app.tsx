@@ -387,6 +387,10 @@ export function FieldApp() {
       <section className="results-sheet" aria-label={t.estimate}>
         <h1>{t.lint}</h1>
         <p className="help">{t.credit}</p>
+        <details className="crop-guide help">
+          <summary>{t.cropScope}</summary>
+          <p>{t.cropGuide}</p>
+        </details>
         <label className="field">
           {t.planting}
           <input

@@ -71,6 +71,9 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(document.documentElement.lang).toBe(t.locale);
     expect(get(".search-pill input").getAttribute("placeholder")).toBe(t.search);
     expect(get("h1").textContent).toBe(t.lint);
+    expect(get(".crop-guide summary").textContent).toContain(["cotton", "algodón", "algodão"][n]);
+    expect(get(".crop-guide p").textContent).toBe(t.cropGuide);
+    expect(get(".crop-guide").hasAttribute("open")).toBe(false);
     expect(get("footer strong").textContent).toBe("Jose Luis Landivar Scott");
     expect(get("footer").textContent).toContain(t.disclaimer);
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
