@@ -19,8 +19,6 @@ export type MsaviSample = {
 export type SceneStats = {
   ndvi: { mean: number; pixels: number } | null;
   msavi: { median: number; validFraction: number } | null;
-  /** Cloud percent inside the field. Null when SCL was not read. */
-  fieldCloudPct: number | null;
 };
 
 export type SceneCache = Map<string, Promise<SceneStats | null>>;
