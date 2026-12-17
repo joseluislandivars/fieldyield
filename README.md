@@ -45,7 +45,7 @@ Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share
 
 ## Credits
 
-Developed by **Jose L. Landivar Scott**. FieldYield is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.
+Developed by **Jose L. Landivar Scott**. FieldYield is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research. [MIT license](LICENSE).
 
 - **Dr. Juan A. Landivar** developed the yield estimation method.
 - **Dr. Pankaj Pal** contributed to FieldYield.
@@ -55,4 +55,4 @@ Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basema
 
 ## How to cite
 
-Jose L. Landivar Scott. FieldYield. 2026.
+Jose L. Landivar Scott (2026). *FieldYield* ([v1.0.0](https://github.com/joseluislandivars/fieldyield/releases/tag/v1.0.0)).

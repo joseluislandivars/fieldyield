@@ -2,12 +2,13 @@ FieldYield   |   macOS + Windows
 https://github.com/joseluislandivars/fieldyield
 
 EN   Extract the ZIP. On Windows, double-click Start.cmd.
-     On macOS, open Terminal and paste the command below.
+     On macOS, open Terminal and use the command for your folder.
 ES   Descomprime el ZIP. En Windows, haz doble clic en Start.cmd.
-     En macOS, abre Terminal y pega el siguiente comando.
+     En macOS, abre Terminal y usa el comando para tu carpeta.
 PT   Descompacte o ZIP. No Windows, clique duas vezes em Start.cmd.
-     No macOS, abra o Terminal e cole o comando abaixo.
+     No macOS, abra o Terminal e use o comando da sua pasta.
 
+cd "$HOME/Downloads/fieldyield-1.0.0" && bash start.sh
 cd "$HOME/Downloads/fieldyield-main" && bash start.sh
 
 EN   If you moved the folder, open Terminal there and run bash start.sh.
