@@ -14,16 +14,21 @@ import {
 import {
   LANDIVAR_2019_MODELED_NDVI,
   LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE,
-  VIDEO_EQUATION,
+  TEXAS_NASS_LINT_LBS_PER_ACRE,
+  TEXAS_NASS_MEAN_LBS_PER_ACRE,
   average,
+  defaultHarvestedYield,
   estimateFromObservations,
   evaluatePolynomial,
   fitPolynomial,
   fiveDayGrid,
   lintYieldLbsPerAcre,
+  readYieldAccept,
+  resolveHarvestedYields,
   type Observation,
   type SeasonInput,
 } from "@/lib/yield";
+import * as yieldMath from "@/lib/yield";
 
 describe("2019 R Avg", () => {
   it("reproduces 0.4813 from the modeled NDVI on day 0 through day 140", () => {
@@ -38,18 +43,105 @@ describe("2019 R Avg", () => {
 });
 
 describe("yield equation", () => {
-  it("uses the video quadratic and does not turn R Avg 0.5233 into 1489", () => {
-    const atPrinted = lintYieldLbsPerAcre(0.4813, VIDEO_EQUATION);
-    const atExactMean = lintYieldLbsPerAcre(average(LANDIVAR_2019_MODELED_NDVI) ?? 0, VIDEO_EQUATION);
-    const at2024 = lintYieldLbsPerAcre(0.5233, VIDEO_EQUATION);
-    expect(atPrinted).toBeCloseTo(-7644.7 * 0.4813 ** 2 + 10613 * 0.4813 - 1989.4, 6);
-    expect(atExactMean).toBeCloseTo(1348.002559, 3);
-    expect(at2024).toBeCloseTo(1470.936158817, 6);
-    expect(Math.round(at2024)).toBe(1471);
-    expect(Math.round(at2024)).not.toBe(1489);
+  it("has no hardcoded video equation", () => {
+    expect("VIDEO_EQUATION" in yieldMath).toBe(false);
     expect([...LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE]).toEqual([1380, 1559, 1628, 640, 912, 1224]);
-    expect(average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE)).toBeCloseTo(1223.8333333333, 4);
-    expect(Math.round((average(LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE) ?? 0) * 10) / 10).toBe(1223.8);
+    expect(TEXAS_NASS_MEAN_LBS_PER_ACRE).toBe(685);
+    expect(readYieldAccept(null)).toBe("json");
+    expect(readYieldAccept("application/json")).toBe("json");
+    expect(readYieldAccept("application/x-ndjson")).toBe("ndjson");
+    expect(readYieldAccept("text/event-stream, application/json")).toBe("sse");
+  });
+
+  it("uses Texas NASS by default and Landivar examples when selected", () => {
+    const years = [2025, 2024, 2023, 2014];
+    const texas = resolveHarvestedYields(years, [], "texas_nass");
+    expect(texas.map((row) => row.lbsPerAcre)).toEqual([
+      TEXAS_NASS_LINT_LBS_PER_ACRE[2025],
+      TEXAS_NASS_LINT_LBS_PER_ACRE[2024],
+      TEXAS_NASS_LINT_LBS_PER_ACRE[2023],
+      685,
+    ]);
+    expect(texas[3]?.source).toBe("texas_nass_mean");
+    expect(defaultHarvestedYield(2024, 0, "texas_nass").lbsPerAcre).toBe(656);
+    const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "landivar_example");
+    expect(examples.map((row) => row.lbsPerAcre)).toEqual([1380, 1000, 1628, 640, 912, 1224, 1380]);
+    expect(examples[1]?.source).toBe("entered");
+    expect(examples[6]?.source).toBe("landivar_example");
+  });
+
+  it("fits a quadratic from 3 or more earlier seasons and a line from exactly 2", () => {
+    const quadratic = variedSeasons({
+      priors: [
+        { year: 2025, ndvi: 0.4, yield: null },
+        { year: 2024, ndvi: 0.55, yield: 1400 },
+        { year: 2023, ndvi: 0.7, yield: null },
+      ],
+      currentNdvi: 0.5,
+      yieldDefault: "texas_nass",
+    });
+    expect(quadratic.equation?.kind).toBe("quadratic");
+    expect(quadratic.fitNote).toBe("Fit from 1 entered + 2 Texas NASS defaults.");
+    expect(quadratic.harvestedYields.map((row) => [row.year, row.source, row.lbsPerAcre])).toEqual([
+      [2025, "texas_nass", 628],
+      [2024, "entered", 1400],
+      [2023, "texas_nass", 618],
+    ]);
+    expect(quadratic.predictedLbsPerAcre).not.toBeNull();
+    expect(quadratic.yieldComparison?.enteredCount).toBe(1);
+    expect(quadratic.yieldComparison?.defaultCount).toBe(2);
+    const onAPoint = lintYieldLbsPerAcre(quadratic.curves.find((curve) => curve.year === 2024)?.rAvg ?? 0, quadratic.equation ?? { a: 0, b: 0, c: 0 });
+    expect(onAPoint).toBeGreaterThan(0);
+
+    const linear = variedSeasons({
+      priors: [
+        { year: 2025, ndvi: 0.4, yield: 1000 },
+        { year: 2024, ndvi: 0.6, yield: 2000 },
+      ],
+      currentNdvi: 0.5,
+      yieldDefault: "landivar_example",
+    });
+    expect(linear.equation?.kind).toBe("linear");
+    expect(linear.equation?.a).toBe(0);
+    expect(linear.predictedLbsPerAcre).toBeCloseTo(1500, 0);
+    expect(linear.fitNote).toMatch(/Fit from 2 earlier seasons \(entered\)/);
+    expect(linear.fitNote).toMatch(/A quadratic needs 3 or more earlier seasons/);
+    expect(linear.yieldComparison?.averageLbsPerAcre).toBe(1500);
+    const landivarFit = variedSeasons({
+      priors: [
+        { year: 2024, ndvi: 0.4, yield: null },
+        { year: 2022, ndvi: 0.5, yield: null },
+        { year: 2020, ndvi: 0.6, yield: null },
+      ],
+      currentNdvi: 0.55,
+      yieldDefault: "landivar_example",
+    });
+    expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1380, 1559, 1628]);
+    expect(landivarFit.equation?.kind).toBe("quadratic");
+    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Landivar example defaults).");
+
+    const short = variedSeasons({
+      priors: [{ year: 2025, ndvi: 0.4, yield: 900 }],
+      currentNdvi: 0.5,
+      yieldDefault: "texas_nass",
+    });
+    expect(short.equation).toBeNull();
+    expect(short.predictedLbsPerAcre).toBeNull();
+    expect(short.fitNote).toBe("The yield equation could not be fit yet.");
+    expect(short.yieldComparison).toBeNull();
+
+    const degenerate = variedSeasons({
+      priors: [
+        { year: 2025, ndvi: 0.5, yield: 800 },
+        { year: 2024, ndvi: 0.5, yield: 1200 },
+        { year: 2023, ndvi: 0.5, yield: 1600 },
+      ],
+      currentNdvi: 0.55,
+      yieldDefault: "texas_nass",
+    });
+    expect(degenerate.equation).toBeNull();
+    expect(degenerate.predictedLbsPerAcre).toBeNull();
+    expect(degenerate.fitNote).toBe("The yield equation could not be fit yet.");
   });
 });
 
@@ -103,10 +195,8 @@ describe("field average percent", () => {
     expect(withYields.currentRAvg).toBeCloseTo(0.55, 2);
     expect(withYields.percent).not.toBeCloseTo((withYields.currentRAvg ?? 0) * 100, 0);
     expect(withNumbers.percent).toBeCloseTo(withYields.percent as number, 8);
-    expect(withYields.yieldComparison).toBeNull();
-    expect(withNumbers.yieldComparison?.enteredCount).toBe(3);
-    expect(withNumbers.yieldComparison?.averageLbsPerAcre).toBe(1100);
-    expect(withNumbers.equation.source).toBe("video");
+    expect(withYields.equation).toBeNull();
+    expect(withNumbers.equation).toBeNull();
     const through = withYields.series.filter((point) => point.includedInPercent);
     expect(through.every((point) => point.day <= 30)).toBe(true);
     expect(through.some((point) => point.day === 0)).toBe(true);
@@ -131,8 +221,8 @@ describe("field average percent", () => {
         { year: 2021, kind: "prior", observations: flat(0.5, 140) },
       ],
     });
-    expect(result.equation.source).toBe("refit");
-    expect(result.predictedLbsPerAcre).not.toBeCloseTo(lintYieldLbsPerAcre(result.currentRAvg ?? 0), 0);
+    expect(result.equation?.kind).toBe("quadratic");
+    expect(result.predictedLbsPerAcre).not.toBeNull();
     const blank = estimateFromObservations({
       seasonDays: 150,
       todayDaysAfterPlanting: 150,
@@ -146,7 +236,8 @@ describe("field average percent", () => {
         { year: 2021, kind: "prior", observations: flat(0.5, 140) },
       ],
     });
-    expect(blank.equation.source).toBe("video");
+    expect(blank.equation?.kind).toBe("quadratic");
+    expect(blank.fitNote).toMatch(/Texas NASS defaults/);
     expect(blank.percent).toBeCloseTo(result.percent as number, 6);
   });
 
@@ -185,7 +276,7 @@ describe("field average percent", () => {
     expect(modeled.some((value) => value < 0)).toBe(true);
     expect(prior?.rAvg).toBeCloseTo(average(nonnegative) ?? 0, 6);
     expect(prior?.rAvg ?? 0).toBeGreaterThan(average(modeled) ?? 0);
-    expect(result.equation.source).toBe("video");
+    expect(result.equation).toBeNull();
   });
 });
 
@@ -293,6 +384,23 @@ function priorFlats(value: number): SeasonInput[] {
     kind: "prior" as const,
     observations: flat(value, 140),
   }));
+}
+
+function variedSeasons(options: {
+  priors: { year: number; ndvi: number; yield: number | null }[];
+  currentNdvi: number;
+  yieldDefault: "texas_nass" | "landivar_example";
+}) {
+  return estimateFromObservations({
+    seasonDays: 150,
+    todayDaysAfterPlanting: 150,
+    yieldDefault: options.yieldDefault,
+    harvestedYieldsLbsPerAcre: options.priors.flatMap((row) => (row.yield == null ? [] : [{ year: row.year, lbsPerAcre: row.yield }])),
+    seasons: [
+      { year: 2026, kind: "current", observations: flat(options.currentNdvi, 140) },
+      ...options.priors.map((row) => ({ year: row.year, kind: "prior" as const, observations: flat(row.ndvi, 140) })),
+    ],
+  });
 }
 
 function runFlat(options: { current: number; prior: number; today: number; lastDay: number; yields: { year: number; lbsPerAcre: number }[] }) {

@@ -2,7 +2,7 @@
 
 FieldYield estimates cotton **lint yield in lbs/acre** (pounds of lint per acre) for a field you draw on a map. The yield is an **estimate only**. The method is from **Dr. Juan A. Landivar**.
 
-The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates, switch basemaps, and open the same imagery catalogs. Sentinel-2, Landsat, NAIP, Sentinel-1, OpenAerialMap, and Maxar Open Data can draw tiles. Copernicus Data Space, USGS EarthExplorer, PlanetScope, SkySat, Maxar, and Airbus are links to those sites, not scenes FieldYield searched.
+The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates, switch basemaps, and open imagery on the map. Sentinel-2, Landsat, NAIP, Sentinel-1, and Maxar Open Data can draw tiles.
 
 ## Run it
 
@@ -22,7 +22,7 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield 
 4. Optionally list the earlier years to include, such as `2020, 2022, 2024`. Leave that box blank to use this season and the previous five. The planting date still sets this season if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the listed years other than the planting year.
 5. Leave the season at 150 days, or change the season length. **150 days is only a rough Texas cotton season.** Each included year runs from its planting date through that many days.
 6. Set the cloud-cover limit. It starts at **25 percent**. Yield dates cloudier than that are dropped. Planting-date estimates do not use this limit.
-7. Optionally enter harvested lint yield, in **lbs/acre**, for the earlier seasons that are included. Leave them blank if you do not know the harvest.
+7. Harvested yield, in **lbs/acre**, starts from Texas NASS for that year, or from Dr. Landivar's example series if you switch to it. A number you type replaces that year. One default is always selected.
 
 Other included years get a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If the estimate cannot be made, that year uses the month and day you entered and is labeled **Fallback**. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**.
 
@@ -49,17 +49,11 @@ The curve is then read every **5 days** from day 0 through the season length (15
 
 **Season average NDVI (R Avg)** is the average of that season's modeled NDVI on those 5-day steps, leaving out a step whose modeled NDVI is negative. It is not a ratio, and it is not something you type. In Dr. Landivar's 2019 example, modeled NDVI from day 0 through day 140 every 5 days averages to the printed **0.4813** (the two-decimal values average to 0.48138, which matches 0.4813 within 0.0001). That 0.4813 sits beside a harvested yield of 1,380 lbs/acre in the comparison example.
 
-**Predicted lint yield (lbs/acre)** uses
+**Predicted lint yield (lbs/acre)** is fit on every run from the earlier seasons that have a curve. Each earlier season uses the yield you typed, or the selected default when that year is blank. Three or more seasons fit a quadratic. Exactly two fit a line. Fewer than two, or a fit that does not resolve, leaves the yield unavailable. There is no hardcoded yield equation.
 
-```
-lbs/acre = −7644.7 × (season average NDVI)² + 10613 × (season average NDVI) − 1989.4
-```
-
-unless you enter at least three earlier harvested yields that can be paired with a season average NDVI. Then the same quadratic shape is refit to those pairs. The attached comparison workbook does not store a more precise equation than these rounded video coefficients. At a season average NDVI of 0.5233 the equation gives about **1,471 lbs/acre**, not the highlighted 1,489.
+Texas NASS is the default, in lbs/acre: 2015 610, 2016 748, 2017 809, 2018 783, 2019 589, 2020 696, 2021 666, 2022 734, 2023 618, 2024 656, 2025 628. A year outside that range uses 685 lbs/acre, the 2015–2025 mean. Dr. Landivar's example series is 1,380, 1,559, 1,628, 640, 912, and 1,224 lbs/acre, in that order across the included earlier seasons, repeating only after six. The predicted yield is compared with the average of the same earlier-season yields used in the fit.
 
 **Percent versus the field average** is separate. On each 5-day step it divides this season's modeled NDVI by the average modeled NDVI of the earlier seasons, skips a step whose current value or earlier-season average is missing or not above 0, averages the ratios through the latest usable day, and reports `(that average − 1) × 100` as a percent above or below. A negative value from the curve, including one extrapolated before the first clear date, does not enter that average or the season average NDVI. Mid-season, the latest usable day is the last 5-day step that is not after today and not after the last clear satellite date. Harvested yields are not required.
-
-When you enter past harvested yields, the predicted yield is also compared with their average, in lbs/acre. If you leave them blank, that comparison is not shown. The comparison that remains is the percent above or below this field's earlier-season NDVI average. Dr. Landivar's Honduras example yields are 1,380, 1,559, 1,628, 640, 912, and 1,224 lbs/acre (mean about 1,223.8 lbs/acre), beside R Avg 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Those are his example, not this field, and they are not the unlabeled column whose values are 80, 85, 100, 45, and 65 (average 75).
 
 ## Credit
 

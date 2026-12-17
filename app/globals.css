@@ -114,17 +114,20 @@ select:focus-visible {
 .search-pill {
   position: relative;
   display: flex;
-  height: 44px;
   width: 100%;
+  min-height: 44px;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  border-radius: 999px;
+  border-radius: 22px;
   padding: 0 12px;
 }
 
 .search-pill input {
-  height: 100%;
-  width: 100%;
+  height: 44px;
+  width: auto;
+  min-width: 0;
+  flex: 1;
   border: 0;
   background: transparent;
   font-size: 15px;
@@ -151,15 +154,11 @@ select:focus-visible {
 }
 
 .places {
-  position: absolute;
-  top: 48px;
-  right: 0;
-  left: 0;
-  z-index: 30;
-  max-height: 320px;
+  position: static;
+  width: 100%;
+  max-height: 180px;
   overflow: auto;
-  border-radius: 16px;
-  padding: 4px;
+  padding: 0 0 8px;
 }
 
 .places button {
@@ -239,16 +238,24 @@ select:focus-visible {
   pointer-events: none;
 }
 
+.tool-group:has(.popover) {
+  z-index: 3;
+}
+
+.tool-group:has(.popover) .tool[data-tip]::after {
+  content: none;
+}
+
 .popover {
   position: absolute;
   top: 0;
   left: calc(100% + 8px);
-  z-index: 40;
-  width: 280px;
-  max-height: min(70vh, 520px);
+  z-index: 80;
+  width: min(240px, calc(100vw - 24px));
+  max-height: calc(100dvh - min(48dvh, 460px) - 240px);
   overflow: auto;
   border-radius: 16px;
-  padding: 12px;
+  padding: 8px;
 }
 
 .menu-item {
@@ -271,21 +278,53 @@ select:focus-visible {
   font-weight: 600;
 }
 
+.map-dock {
+  position: absolute;
+  z-index: 22;
+  left: 50%;
+  bottom: calc(min(48dvh, 460px) + var(--sheet-gap) + 8px);
+  display: flex;
+  width: min(320px, calc(100vw - 24px));
+  transform: translateX(-50%);
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.map-dock > * {
+  pointer-events: auto;
+}
+
+.map-toast {
+  margin: 0;
+  max-width: 100%;
+  border-radius: 16px;
+  padding: 8px 12px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+}
+
 .area-pill {
   display: flex;
   max-width: 100%;
+  height: 40px;
   align-items: center;
   gap: 12px;
   border-radius: 999px;
   padding: 0 12px;
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .area-pill button {
-  height: 44px;
+  height: 40px;
   border: 0;
   background: transparent;
   padding: 0;
+  color: #6e6e73;
 }
 
 .hint-pill {
@@ -331,7 +370,9 @@ select:focus-visible {
 }
 
 .primary {
+  position: relative;
   height: 40px;
+  overflow: hidden;
   border: 0;
   border-radius: 999px;
   background: var(--blue);
@@ -339,6 +380,46 @@ select:focus-visible {
   color: white;
   font-size: 14px;
   font-weight: 500;
+}
+
+.primary.is-busy {
+  background: #d6e8fa;
+  color: var(--ink);
+}
+
+.primary.is-busy::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--progress, 0%);
+  background: var(--blue);
+  opacity: 0.28;
+}
+
+.primary.is-busy > span,
+.primary > span {
+  position: relative;
+}
+
+.choice {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.choice button {
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 999px;
+  background: white;
+  padding: 6px 10px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.choice button[aria-pressed="true"] {
+  background: rgba(0, 113, 227, 0.12);
+  color: var(--blue);
+  font-weight: 600;
 }
 
 .primary:disabled {
@@ -442,12 +523,8 @@ table.dense td {
   white-space: nowrap;
 }
 
-.current-mark {
-  margin-left: 6px;
-  color: #6e6e73;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+.year-current {
+  font-weight: 650;
 }
 
 th,
@@ -470,6 +547,10 @@ td.num {
 }
 
 @media (min-width: 768px) {
+  .map-chrome {
+    width: min(360px, calc(100vw - 440px - 2rem));
+  }
+
   .toolbar {
     width: max-content;
     flex-direction: column;
@@ -479,6 +560,17 @@ td.num {
     height: auto;
     width: 40px;
     flex-direction: column;
+  }
+
+  .popover {
+    width: 240px;
+    max-height: calc(100dvh - 220px);
+  }
+
+  .map-dock {
+    bottom: 16px;
+    left: calc((100% - 440px - 0.75rem) / 2);
+    width: min(300px, calc(100% - 440px - 4rem));
   }
 
   .sheet-frame {
@@ -500,6 +592,11 @@ td.num {
 }
 
 @media (max-width: 767px) {
+  .popover {
+    top: calc(100% + 8px);
+    left: 0;
+  }
+
   .tool[aria-pressed="true"]::after {
     display: none;
   }
@@ -511,8 +608,4 @@ td.num {
     transform: none;
   }
 
-  .popover {
-    top: calc(100% + 8px);
-    left: 0;
-  }
 }

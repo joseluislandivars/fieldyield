@@ -2,8 +2,8 @@ import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, 
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
 import { sampleSeasons } from "@/lib/sample";
-import { fetchSeasonObservations, resolvePlantingDates } from "@/lib/sentinel";
-import { estimateFromObservations, type SeasonInput } from "@/lib/yield";
+import { fetchSeasonObservations, resolvePlantingDates, type SeasonProgress } from "@/lib/sentinel";
+import { estimateFromObservations, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,50 +21,102 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "The estimate request could not be read." }, { status: 400 });
   }
+  let input: YieldRequest;
   try {
-    const input = parseBody(body);
-    const years = seasonYears(input.plantingDate, input.includedYears);
-    const cache: SceneCache = new Map();
-    const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache);
-    const windows = windowsFromPlantings(plantings, input.seasonDays, Number(input.plantingDate.slice(0, 4)));
-    const fetched = await Promise.all(
-      windows.map(async (window) => {
-        const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache);
-        return { window, ...result };
-      }),
-    );
-    const upstreamOnly = fetched.every((season) => season.upstreamError);
-    const dataSource = upstreamOnly ? "sample" : "sentinel-2";
-    const seasons: SeasonInput[] =
-      dataSource === "sample"
-        ? sampleSeasons(windows)
-        : fetched.map((season) => ({
-            year: season.window.year,
-            kind: season.window.kind,
-            observations: season.observations,
-          }));
-    const estimate = estimateFromObservations({
-      seasonDays: input.seasonDays,
-      seasons,
-      harvestedYieldsLbsPerAcre: input.yields,
-      todayDaysAfterPlanting: daysBetween(input.plantingDate, chicagoToday()),
-    });
-    return Response.json({
-      dataSource,
-      sampleReason: dataSource === "sample" ? "The satellite service did not return this field. The numbers below are sample data, not this field." : null,
-      plantingDate: input.plantingDate,
-      plantingDates: plantings,
-      seasonDays: input.seasonDays,
-      cloudPercent: input.cloudPercent,
-      areaAcres: ringAcres(input.ring),
-      fetchNotes: dataSource === "sample" ? [] : fetched.flatMap((season) => (season.note ? [`${season.window.year}: ${season.note}`] : [])),
-      seasonSpans: windows.map((window) => ({ year: window.year, kind: window.kind, start: window.start, end: window.end })),
-      estimate,
-    });
+    input = parseBody(body);
   } catch (error) {
     if (error instanceof UserError) return Response.json({ error: error.message }, { status: 400 });
     return Response.json({ error: "The estimate could not be completed." }, { status: 500 });
   }
+  const mode = readYieldAccept(request.headers.get("accept"));
+  if (mode === "json") {
+    try {
+      return Response.json(await runYield(input));
+    } catch (error) {
+      if (error instanceof UserError) return Response.json({ error: error.message }, { status: 400 });
+      return Response.json({ error: "The estimate could not be completed." }, { status: 500 });
+    }
+  }
+  return streamYield(input, mode);
+}
+
+function streamYield(input: YieldRequest, mode: "ndjson" | "sse"): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (value: unknown) => {
+        const json = JSON.stringify(value);
+        controller.enqueue(encoder.encode(mode === "sse" ? `data: ${json}\n\n` : `${json}\n`));
+      };
+      try {
+        const years = seasonYears(input.plantingDate, input.includedYears);
+        const total = years.filter((row) => row.kind === "prior").length * 2 + years.length;
+        let done = 0;
+        send({ type: "progress", percent: 0 });
+        const onProgress: SeasonProgress = () => {
+          done += 1;
+          send({ type: "progress", percent: Math.min(100, Math.round((done / Math.max(total, 1)) * 100)) });
+        };
+        const payload = await runYield(input, onProgress);
+        send({ type: "progress", percent: 100 });
+        send({ type: "result", ...payload });
+      } catch (error) {
+        const message = error instanceof UserError ? error.message : "The estimate could not be completed.";
+        send({ type: "error", error: message });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": mode === "sse" ? "text/event-stream; charset=utf-8" : "application/x-ndjson; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+    },
+  });
+}
+
+async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
+  const years = seasonYears(input.plantingDate, input.includedYears);
+  const cache: SceneCache = new Map();
+  const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache, onProgress);
+  const windows = windowsFromPlantings(plantings, input.seasonDays, Number(input.plantingDate.slice(0, 4)));
+  const fetched = await Promise.all(
+    windows.map(async (window) => {
+      const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache, onProgress);
+      return { window, ...result };
+    }),
+  );
+  const upstreamOnly = fetched.every((season) => season.upstreamError);
+  const dataSource = upstreamOnly ? "sample" : "sentinel-2";
+  const seasons: SeasonInput[] =
+    dataSource === "sample"
+      ? sampleSeasons(windows)
+      : fetched.map((season) => ({
+          year: season.window.year,
+          kind: season.window.kind,
+          observations: season.observations,
+        }));
+  const estimate = estimateFromObservations({
+    seasonDays: input.seasonDays,
+    seasons,
+    harvestedYieldsLbsPerAcre: input.yields,
+    yieldDefault: input.yieldDefault,
+    todayDaysAfterPlanting: daysBetween(input.plantingDate, chicagoToday()),
+  });
+  return {
+    dataSource,
+    sampleReason: dataSource === "sample" ? "Sample data. Not this field." : null,
+    plantingDate: input.plantingDate,
+    plantingDates: plantings,
+    seasonDays: input.seasonDays,
+    cloudPercent: input.cloudPercent,
+    areaAcres: ringAcres(input.ring),
+    fetchNotes: dataSource === "sample" ? [] : fetched.flatMap((season) => (season.note ? [`${season.window.year}: ${season.note}`] : [])),
+    seasonSpans: windows.map((window) => ({ year: window.year, kind: window.kind, start: window.start, end: window.end })),
+    estimate,
+  };
 }
 
 function parseBody(body: unknown) {
@@ -90,7 +142,16 @@ function parseBody(body: unknown) {
       .map((row) => row.year),
   );
   const yields = parseYields(record.yields, priorYears);
-  return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears };
+  const yieldDefault = parseYieldDefault(record.yieldDefault);
+  return { ring, plantingDate, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears, yieldDefault };
+}
+
+type YieldRequest = ReturnType<typeof parseBody>;
+
+function parseYieldDefault(value: unknown): YieldDefaultSet {
+  if (value == null || value === "") return "texas_nass";
+  if (value === "texas_nass" || value === "landivar_example") return value;
+  throw new UserError("Choose Texas NASS or the Landivar examples.");
 }
 
 function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsPerAcre: number }[] {

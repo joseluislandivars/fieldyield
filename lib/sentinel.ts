@@ -68,11 +68,14 @@ export type SeasonFetch = {
   note: string | null;
 };
 
+export type SeasonProgress = (update: { year: number; stage: "planting-search" | "planting-estimate" | "scenes" }) => void;
+
 export async function fetchSeasonObservations(
   window: SeasonWindow,
   ring: LngLat[],
   cloudPercent: number,
   cache?: SceneCache,
+  onProgress?: SeasonProgress,
 ): Promise<SeasonFetch> {
   const useCdse = cdseConfigured();
   try {
@@ -120,10 +123,18 @@ export async function fetchSeasonObservations(
   } catch (error) {
     if (error instanceof UserError) throw error;
     return { observations: [], upstreamError: true, note: "The satellite catalog did not respond." };
+  } finally {
+    onProgress?.({ year: window.year, stage: "scenes" });
   }
 }
 
-export async function resolvePlantingDates(years: number[], enteredDate: string, ring: LngLat[], cache: SceneCache): Promise<YearPlanting[]> {
+export async function resolvePlantingDates(
+  years: number[],
+  enteredDate: string,
+  ring: LngLat[],
+  cache: SceneCache,
+  onProgress?: SeasonProgress,
+): Promise<YearPlanting[]> {
   const buffer = insetPolygon(ring, FIELD_BUFFER_METERS) ?? ring;
   const enteredYear = Number(enteredDate.slice(0, 4));
   const plantings: YearPlanting[] = [];
@@ -133,7 +144,7 @@ export async function resolvePlantingDates(years: number[], enteredDate: string,
       continue;
     }
     try {
-      plantings.push(plantingForYear(year, enteredDate, await detectYear(year, ring, buffer, cache)));
+      plantings.push(plantingForYear(year, enteredDate, await detectYear(year, ring, buffer, cache, onProgress)));
     } catch (error) {
       if (error instanceof UserError) throw error;
       plantings.push(plantingForYear(year, enteredDate, null));
@@ -142,20 +153,38 @@ export async function resolvePlantingDates(years: number[], enteredDate: string,
   return plantings;
 }
 
-async function detectYear(year: number, ring: LngLat[], buffer: LngLat[], cache: SceneCache): Promise<string | null> {
-  const scenes = await searchPlantingScenes(year, ring);
-  const reads = await pool(scenes, 4, async (scene) => {
-    try {
-      const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
-      if (!stats?.msavi) return null;
-      return { date: scene.date, msavi2: stats.msavi.median };
-    } catch (error) {
-      if (error instanceof UserError) throw error;
-      return null;
-    }
-  });
-  const samples = reads.filter((row): row is MsaviSample => row != null);
-  return detectPlantingDate(year, samples);
+async function detectYear(
+  year: number,
+  ring: LngLat[],
+  buffer: LngLat[],
+  cache: SceneCache,
+  onProgress?: SeasonProgress,
+): Promise<string | null> {
+  let searched = false;
+  let estimated = false;
+  try {
+    const scenes = await searchPlantingScenes(year, ring);
+    searched = true;
+    onProgress?.({ year, stage: "planting-search" });
+    const reads = await pool(scenes, 4, async (scene) => {
+      try {
+        const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
+        if (!stats?.msavi) return null;
+        return { date: scene.date, msavi2: stats.msavi.median };
+      } catch (error) {
+        if (error instanceof UserError) throw error;
+        return null;
+      }
+    });
+    const samples = reads.filter((row): row is MsaviSample => row != null);
+    const date = detectPlantingDate(year, samples);
+    estimated = true;
+    onProgress?.({ year, stage: "planting-estimate" });
+    return date;
+  } finally {
+    if (!searched) onProgress?.({ year, stage: "planting-search" });
+    if (!estimated) onProgress?.({ year, stage: "planting-estimate" });
+  }
 }
 
 async function searchPlantingScenes(year: number, ring: LngLat[]): Promise<PlantingScene[]> {

@@ -14,12 +14,25 @@
 export const MIN_CLEAR_DATES = 6;
 export const POLY_DEGREE = 5;
 
-/** Video equation. The attached workbook does not store a yield equation. */
-export const VIDEO_EQUATION = {
-  a: -7644.7,
-  b: 10613,
-  c: -1989.4,
-} as const;
+/**
+ * Texas upland cotton lint yield per harvested acre, lbs/acre.
+ * USDA NASS annual series. A year outside 2015–2025 uses the stated 2015–2025 mean.
+ */
+export const TEXAS_NASS_LINT_LBS_PER_ACRE: Readonly<Record<number, number>> = {
+  2015: 610,
+  2016: 748,
+  2017: 809,
+  2018: 783,
+  2019: 589,
+  2020: 696,
+  2021: 666,
+  2022: 734,
+  2023: 618,
+  2024: 656,
+  2025: 628,
+};
+
+export const TEXAS_NASS_MEAN_LBS_PER_ACRE = 685;
 
 /**
  * Modeled NDVI for 2019, day 0 through day 140, every 5 days.
@@ -37,9 +50,54 @@ export const LANDIVAR_2019_MODELED_NDVI = [
  * 0.4813, 0.4768, 0.5024, 0.3167, 0.4329, and 0.5233. Their mean is 1,223.833… lbs/acre.
  * These are Dr. Landivar's example, not a field the user drew.
  * Not column T (80, 85, 100, 45, 65, which averages 75).
- * Not shown as this field's average when harvested yields are left blank.
+ * Assigned in this order across included earlier seasons. The list repeats only after six seasons.
  */
 export const LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE = [1380, 1559, 1628, 640, 912, 1224] as const;
+
+export type YieldDefaultSet = "texas_nass" | "landivar_example";
+
+export type HarvestedYieldSource = "entered" | "texas_nass" | "texas_nass_mean" | "landivar_example";
+
+export type HarvestedYield = {
+  year: number;
+  lbsPerAcre: number;
+  source: HarvestedYieldSource;
+};
+
+export function readYieldAccept(header: string | null): "json" | "ndjson" | "sse" {
+  const value = header?.toLowerCase() ?? "";
+  if (value.includes("application/x-ndjson")) return "ndjson";
+  if (value.includes("text/event-stream")) return "sse";
+  return "json";
+}
+
+/** Blank years use the selected default. A typed yield replaces that year. */
+export function defaultHarvestedYield(
+  year: number,
+  earlierIndex: number,
+  set: YieldDefaultSet,
+): { lbsPerAcre: number; source: Exclude<HarvestedYieldSource, "entered"> } {
+  if (set === "landivar_example") {
+    const series = LANDIVAR_EXAMPLE_YIELDS_LBS_PER_ACRE;
+    const index = earlierIndex >= series.length ? earlierIndex % series.length : earlierIndex;
+    return { lbsPerAcre: series[index] ?? series[0], source: "landivar_example" };
+  }
+  const listed = TEXAS_NASS_LINT_LBS_PER_ACRE[year];
+  if (listed != null) return { lbsPerAcre: listed, source: "texas_nass" };
+  return { lbsPerAcre: TEXAS_NASS_MEAN_LBS_PER_ACRE, source: "texas_nass_mean" };
+}
+
+export function resolveHarvestedYields(
+  earlierYears: readonly number[],
+  entered: readonly { year: number; lbsPerAcre: number }[],
+  set: YieldDefaultSet,
+): HarvestedYield[] {
+  return earlierYears.map((year, index) => {
+    const typed = entered.find((row) => row.year === year && Number.isFinite(row.lbsPerAcre));
+    if (typed) return { year, lbsPerAcre: typed.lbsPerAcre, source: "entered" as const };
+    return { year, ...defaultHarvestedYield(year, index, set) };
+  });
+}
 
 export type Observation = { day: number; ndvi: number };
 
@@ -53,6 +111,8 @@ export type EstimateInput = {
   seasonDays: number;
   seasons: SeasonInput[];
   harvestedYieldsLbsPerAcre: { year: number; lbsPerAcre: number }[];
+  /** Blank years use this set. Defaults to Texas NASS. */
+  yieldDefault?: YieldDefaultSet;
   todayDaysAfterPlanting: number;
 };
 
@@ -83,7 +143,7 @@ export type YieldEquation = {
   a: number;
   b: number;
   c: number;
-  source: "video" | "refit";
+  kind: "quadratic" | "linear";
 };
 
 export type Estimate = {
@@ -91,18 +151,23 @@ export type Estimate = {
   curves: SeasonCurve[];
   currentRAvg: number | null;
   predictedLbsPerAcre: number | null;
-  equation: YieldEquation;
-  refitNote: string | null;
+  equation: YieldEquation | null;
+  fitNote: string;
+  harvestedYields: HarvestedYield[];
   percent: number | null;
   percentThroughDay: number | null;
   percentUnavailable: string | null;
   series: RatioPoint[];
   earlierSeasonsFit: number;
   earlierSeasonsFailed: number[];
-  /** Present only when the user entered harvested yields. Never the example series. */
+  /** Field average of the earlier-season yields used to fit the equation. */
   yieldComparison: {
     averageLbsPerAcre: number;
+    seasonCount: number;
     enteredCount: number;
+    defaultCount: number;
+    defaultSet: YieldDefaultSet;
+    usedMean: boolean;
     differenceLbsPerAcre: number | null;
     relation: "above" | "below" | "about the same" | null;
   } | null;
@@ -125,7 +190,7 @@ export function fiveDayGrid(seasonDays: number): number[] {
   return days;
 }
 
-export function lintYieldLbsPerAcre(rAvg: number, equation: { a: number; b: number; c: number } = VIDEO_EQUATION): number {
+export function lintYieldLbsPerAcre(rAvg: number, equation: { a: number; b: number; c: number }): number {
   return equation.a * rAvg * rAvg + equation.b * rAvg + equation.c;
 }
 
@@ -193,7 +258,22 @@ export function fitYieldQuadratic(
   const a = fit.coefficients[2];
   if (c == null || b == null || a == null) return null;
   if (![a, b, c].every(Number.isFinite)) return null;
-  return { a, b, c, source: "refit" };
+  return { a, b, c, kind: "quadratic" };
+}
+
+export function fitYieldLinear(
+  points: readonly { rAvg: number; lbsPerAcre: number }[],
+): YieldEquation | null {
+  if (points.length !== 2) return null;
+  const fit = fitPolynomial(
+    points.map((point) => ({ x: point.rAvg, y: point.lbsPerAcre })),
+    1,
+  );
+  if (!fit) return null;
+  const c = fit.coefficients[0];
+  const b = fit.coefficients[1];
+  if (c == null || b == null || !Number.isFinite(b) || !Number.isFinite(c)) return null;
+  return { a: 0, b, c, kind: "linear" };
 }
 
 export function estimateFromObservations(input: EstimateInput): Estimate {
@@ -226,53 +306,37 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
   let percentUnavailable: string | null = null;
   if (percent == null) {
     if (!current?.ok) {
-      percentUnavailable = current?.reason ?? "This season does not have a curve yet.";
+      percentUnavailable = "No curve for this season.";
     } else if (fittedPriors.length === 0) {
-      percentUnavailable = priors.length === 0
-        ? "No earlier season was included, so there is no field average to compare."
-        : "None of the earlier seasons had enough clear dates to build a curve.";
+      percentUnavailable = priors.length === 0 ? "No earlier season." : "No earlier curve.";
     } else if (input.todayDaysAfterPlanting < 0) {
-      percentUnavailable = "The planting date is still ahead, so there is no season to compare yet.";
+      percentUnavailable = "Planting date is still ahead.";
     } else {
-      percentUnavailable = "No 5-day step through the latest clear date had both a current value and an earlier-season average above 0.";
+      percentUnavailable = "No clear days to compare.";
     }
   }
 
-  const paired = fittedPriors
-    .filter((curve) => curve.rAvg != null)
-    .map((curve) => {
-      const entered = input.harvestedYieldsLbsPerAcre.find((yieldRow) => yieldRow.year === curve.year);
-      if (!entered || curve.rAvg == null) return null;
-      return { rAvg: curve.rAvg, lbsPerAcre: entered.lbsPerAcre, year: curve.year };
-    })
-    .filter((row): row is { rAvg: number; lbsPerAcre: number; year: number } => row != null);
-
-  const entered = input.harvestedYieldsLbsPerAcre.filter((row) => Number.isFinite(row.lbsPerAcre));
-  let equation: YieldEquation = { ...VIDEO_EQUATION, source: "video" };
-  let refitNote: string | null = null;
-  if (entered.length === 0) {
-    refitNote = null;
-  } else if (paired.length >= 3) {
-    const fitted = fitYieldQuadratic(paired);
-    if (fitted) {
-      equation = fitted;
-      refitNote = `Refit from ${paired.length} earlier seasons that have both a season average NDVI and a harvested yield you entered.`;
-    } else {
-      refitNote = "The harvested yields you entered did not determine a quadratic, so the comparison equation is still in use.";
-    }
-  } else {
-    refitNote = `Enter harvested yields for at least 3 earlier seasons that have a curve. ${paired.length} can be paired so far, so the comparison equation is still in use.`;
-  }
+  const defaultSet = input.yieldDefault ?? "texas_nass";
+  const earlierYears = input.seasons.filter((season) => season.kind === "prior").map((season) => season.year);
+  const harvestedYields = resolveHarvestedYields(earlierYears, input.harvestedYieldsLbsPerAcre, defaultSet);
+  const paired = fittedPriors.flatMap((curve) => {
+    const yieldRow = harvestedYields.find((row) => row.year === curve.year);
+    if (!yieldRow || curve.rAvg == null) return [];
+    return [{ rAvg: curve.rAvg, lbsPerAcre: yieldRow.lbsPerAcre, source: yieldRow.source }];
+  });
+  const equation = paired.length >= 3 ? fitYieldQuadratic(paired) : paired.length === 2 ? fitYieldLinear(paired) : null;
+  const fitNote = describeFit(paired, defaultSet, equation?.kind ?? "unavailable");
 
   const currentRAvg = current?.ok ? current.rAvg : null;
   const predictedLbsPerAcre =
-    currentRAvg == null || !Number.isFinite(currentRAvg) ? null : lintYieldLbsPerAcre(currentRAvg, equation);
+    equation == null || currentRAvg == null || !Number.isFinite(currentRAvg) ? null : lintYieldLbsPerAcre(currentRAvg, equation);
 
-  const comparisonAverage = entered.length > 0 ? average(entered.map((row) => row.lbsPerAcre)) : null;
+  const comparisonAverage = equation ? average(paired.map((row) => row.lbsPerAcre)) : null;
   const difference =
     predictedLbsPerAcre == null || comparisonAverage == null ? null : predictedLbsPerAcre - comparisonAverage;
   const relation =
     difference == null ? null : difference > 0.5 ? "above" : difference < -0.5 ? "below" : "about the same";
+  const enteredCount = paired.filter((row) => row.source === "entered").length;
 
   const extrapolated =
     current?.ok === true && lastObservationDay != null && lastObservationDay + 5 < seasonDays;
@@ -283,7 +347,8 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     currentRAvg,
     predictedLbsPerAcre,
     equation,
-    refitNote,
+    fitNote,
+    harvestedYields,
     percent,
     percentThroughDay,
     percentUnavailable,
@@ -295,13 +360,37 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
         ? null
         : {
             averageLbsPerAcre: comparisonAverage,
-            enteredCount: entered.length,
+            seasonCount: paired.length,
+            enteredCount,
+            defaultCount: paired.length - enteredCount,
+            defaultSet,
+            usedMean: paired.some((row) => row.source === "texas_nass_mean"),
             differenceLbsPerAcre: difference,
             relation,
           },
     extrapolated,
     lastObservationDay,
   };
+}
+
+function describeFit(
+  paired: readonly { source: HarvestedYieldSource }[],
+  set: YieldDefaultSet,
+  kind: "quadratic" | "linear" | "unavailable",
+): string {
+  if (kind === "unavailable") return "The yield equation could not be fit yet.";
+  const entered = paired.filter((row) => row.source === "entered").length;
+  const defaults = paired.length - entered;
+  const name = set === "texas_nass" ? "Texas NASS defaults" : "Landivar example defaults";
+  const line = entered === 0
+    ? `Fit from ${paired.length} earlier seasons (${name})`
+    : defaults === 0
+      ? `Fit from ${entered} earlier seasons (entered)`
+      : `Fit from ${entered} entered + ${defaults} ${name}`;
+  const extras: string[] = [];
+  if (kind === "linear") extras.push("A quadratic needs 3 or more earlier seasons");
+  if (paired.some((row) => row.source === "texas_nass_mean")) extras.push("Years outside 2015–2025 use 685 lbs/acre");
+  return extras.length === 0 ? `${line}.` : `${line}. ${extras.join(". ")}.`;
 }
 
 function fitSeason(season: SeasonInput, grid: number[]): SeasonCurve {
