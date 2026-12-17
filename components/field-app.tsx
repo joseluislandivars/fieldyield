@@ -13,7 +13,16 @@ import {
   formatThroughDay,
   formatVersusFieldAverage,
 } from "@/lib/format";
-import { defaultHarvestedYield, ndviChartTicks, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
+import {
+  buildNdviChart,
+  downloadNdviPng,
+  ndviDownloadButton,
+  ndviPngFilename,
+  ndviPngPixelSize,
+  ndviTargetYear,
+  renderNdviPngSvg,
+} from "@/lib/ndvi-chart";
+import { defaultHarvestedYield, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
 
 type Place = { id: string; label: string; detail: string; lng: number; lat: number };
 
@@ -29,8 +38,6 @@ type YieldPayload = {
   seasonSpans: { year: number; kind: "current" | "prior"; start: string; end: string }[];
   estimate: Estimate;
 };
-
-const COLORS = ["#0071e3", "#8e8e93", "#30a14e", "#bf5af2", "#ff9f0a", "#ff375f"];
 
 export function FieldApp() {
   const mapApi = useRef<MapApi | null>(null);
@@ -403,8 +410,7 @@ function Results({ payload }: { payload: YieldPayload }) {
       <p className="help">{estimate.fitNote}</p>
       {estimate.slopeNote ? <p className="help">{estimate.slopeNote}</p> : null}
       {estimate.equation ? <p className="help">{equationText(estimate.equation)}</p> : null}
-      <h2>NDVI</h2>
-      <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} />
+      <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} />
       <SeasonTable curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} />
       <h2>5-day comparison</h2>
       <div className="table-scroll">
@@ -528,108 +534,73 @@ function formatCoefficient(value: number): string {
   return rounded.toLocaleString("en-US");
 }
 
-function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays: number }) {
-  const width = 420;
-  const height = 252;
-  const left = 58;
-  const right = 16;
-  const top = 18;
-  const bottom = 46;
-  const plotRight = width - right;
-  const plotBottom = height - bottom;
-  const spanDays = Math.max(seasonDays, 1);
-  const yMin = 0;
-  const yMax = 1;
-  const ySpan = yMax - yMin;
-  const xOf = (day: number) => left + (day / spanDays) * (plotRight - left);
-  const yOf = (ndvi: number) => plotBottom - ((ndvi - yMin) / ySpan) * (plotBottom - top);
-  const xTicks = dayTicks(spanDays);
-  const yTicks = ndviChartTicks();
-  const lineWidth = 1.75;
-  const plotted = curves.flatMap((curve, index) => {
-    const points = curve.grid.filter((point) => point.ndvi != null).map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`).join(" ");
-    if (!points) return [];
-    return [{ curve, color: COLORS[index % COLORS.length] ?? "#0071e3", points, current: curve.kind === "current" }];
-  });
-  const meanPoints = meanNdviPoints(plotted.map((series) => series.curve))
-    .map((point) => `${xOf(point.day)},${yOf(point.ndvi)}`)
-    .join(" ");
+function CurveChart({ curves, seasonDays, targetYear }: { curves: SeasonCurve[]; seasonDays: number; targetYear: number }) {
+  const chart = useMemo(() => buildNdviChart(curves, seasonDays), [curves, seasonDays]);
+  const button = ndviDownloadButton();
+  const { width, height, left, top, plotRight, plotBottom, lineWidth, yTicks, xTicks, series, meanPoints, yLabel, xLabel } = chart;
   return (
-    <figure className="chart-block">
-      <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI against days after planting">
-        {yTicks.map((tick) => (
-          <line key={`grid-${tick}`} x1={left} x2={plotRight} y1={yOf(tick)} y2={yOf(tick)} stroke="#e6e6ea" strokeWidth={1} />
-        ))}
-        <line x1={left} y1={top} x2={left} y2={plotBottom} stroke="#1d1d1f" strokeWidth={1} />
-        <line x1={left} y1={plotBottom} x2={plotRight} y2={plotBottom} stroke="#1d1d1f" strokeWidth={1} />
-        {yTicks.map((tick) => (
-          <g key={`y-${tick}`}>
-            <line x1={left - 5} x2={left} y1={yOf(tick)} y2={yOf(tick)} stroke="#1d1d1f" strokeWidth={1} />
-            <text x={left - 8} y={yOf(tick)} textAnchor="end" dominantBaseline="middle" fontSize="11" fill="#6e6e73">{tick.toFixed(1)}</text>
-          </g>
-        ))}
-        {xTicks.map((tick) => (
-          <g key={`x-${tick}`}>
-            <line x1={xOf(tick)} x2={xOf(tick)} y1={plotBottom} y2={plotBottom + 5} stroke="#1d1d1f" strokeWidth={1} />
-            <text x={xOf(tick)} y={plotBottom + 18} textAnchor="middle" fontSize="11" fill="#6e6e73">{tick}</text>
-          </g>
-        ))}
-        <text x={16} y={top + (plotBottom - top) / 2} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 16 ${top + (plotBottom - top) / 2})`}>NDVI</text>
-        <text x={left + (plotRight - left) / 2} y={height - 8} textAnchor="middle" fontSize="11" fill="#6e6e73">Days after planting</text>
-        {plotted.map((series) => (
-          <polyline key={series.curve.year} fill="none" stroke={series.color} strokeWidth={lineWidth} strokeLinejoin="round" strokeLinecap="round" points={series.points} />
-        ))}
-        {meanPoints ? (
-          <polyline fill="none" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinejoin="round" strokeLinecap="round" points={meanPoints} />
-        ) : null}
-      </svg>
-      <ul className="chart-legend">
-        {plotted.map((series) => (
-          <li key={series.curve.year} className={series.current ? "is-current" : undefined}>
-            <svg width="22" height="10" aria-hidden="true">
-              <line x1="1" y1="5" x2="21" y2="5" stroke={series.color} strokeWidth={lineWidth} strokeLinecap="round" />
-            </svg>
-            <span>{series.curve.year}</span>
-          </li>
-        ))}
-        {meanPoints ? (
-          <li>
-            <svg width="22" height="10" aria-hidden="true">
-              <line x1="1" y1="5" x2="21" y2="5" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinecap="round" />
-            </svg>
-            <span>Mean (all years)</span>
-          </li>
-        ) : null}
-      </ul>
-    </figure>
+    <>
+      <div className="chart-heading">
+        <h2>NDVI</h2>
+        <button
+          type={button.type}
+          className={button.className}
+          onClick={() => {
+            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear), ndviPngPixelSize(chart)).catch(() => undefined);
+          }}
+        >
+          {button.label}
+        </button>
+      </div>
+      <figure className="chart-block">
+        <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI against days after planting">
+          {yTicks.map((tick) => (
+            <line key={`grid-${tick.value}`} x1={left} x2={plotRight} y1={tick.y} y2={tick.y} stroke="#e6e6ea" strokeWidth={1} />
+          ))}
+          <line x1={left} y1={top} x2={left} y2={plotBottom} stroke="#1d1d1f" strokeWidth={1} />
+          <line x1={left} y1={plotBottom} x2={plotRight} y2={plotBottom} stroke="#1d1d1f" strokeWidth={1} />
+          {yTicks.map((tick) => (
+            <g key={`y-${tick.value}`}>
+              <line x1={left - 5} x2={left} y1={tick.y} y2={tick.y} stroke="#1d1d1f" strokeWidth={1} />
+              <text x={left - 8} y={tick.y} textAnchor="end" dominantBaseline="middle" fontSize="11" fill="#6e6e73">{tick.label}</text>
+            </g>
+          ))}
+          {xTicks.map((tick) => (
+            <g key={`x-${tick.value}`}>
+              <line x1={tick.x} x2={tick.x} y1={plotBottom} y2={plotBottom + 5} stroke="#1d1d1f" strokeWidth={1} />
+              <text x={tick.x} y={plotBottom + 18} textAnchor="middle" fontSize="11" fill="#6e6e73">{tick.value}</text>
+            </g>
+          ))}
+          <text x={yLabel.x} y={yLabel.y} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 ${yLabel.x} ${yLabel.y})`}>{yLabel.text}</text>
+          <text x={xLabel.x} y={xLabel.y} textAnchor="middle" fontSize="11" fill="#6e6e73">{xLabel.text}</text>
+          {series.map((item) => (
+            <polyline key={item.year} fill="none" stroke={item.color} strokeWidth={lineWidth} strokeLinejoin="round" strokeLinecap="round" points={item.points} />
+          ))}
+          {meanPoints ? (
+            <polyline fill="none" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinejoin="round" strokeLinecap="round" points={meanPoints} />
+          ) : null}
+        </svg>
+        <ul className="chart-legend">
+          {series.map((item) => (
+            <li key={item.year} className={item.current ? "is-current" : undefined}>
+              <svg width="22" height="10" aria-hidden="true">
+                <line x1="1" y1="5" x2="21" y2="5" stroke={item.color} strokeWidth={lineWidth} strokeLinecap="round" />
+              </svg>
+              <span>{item.year}</span>
+            </li>
+          ))}
+          {meanPoints ? (
+            <li>
+              <svg width="22" height="10" aria-hidden="true">
+                <line x1="1" y1="5" x2="21" y2="5" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinecap="round" />
+              </svg>
+              <span>Mean (all years)</span>
+            </li>
+          ) : null}
+        </ul>
+      </figure>
+    </>
   );
-}
-
-/** Mean modeled NDVI at each day. Hidden unless two or more years have a curve. */
-function meanNdviPoints(curves: SeasonCurve[]): { day: number; ndvi: number }[] {
-  const modeled = curves.filter((curve) => curve.grid.some((point) => point.ndvi != null));
-  if (modeled.length < 2) return [];
-  const byDay = new Map<number, number[]>();
-  for (const curve of modeled) {
-    for (const point of curve.grid) {
-      if (point.ndvi == null) continue;
-      const samples = byDay.get(point.day) ?? [];
-      samples.push(point.ndvi);
-      byDay.set(point.day, samples);
-    }
-  }
-  return [...byDay.entries()]
-    .sort((left, right) => left[0] - right[0])
-    .map(([day, samples]) => ({ day, ndvi: samples.reduce((sum, value) => sum + value, 0) / samples.length }));
-}
-
-function dayTicks(seasonDays: number): number[] {
-  const end = Math.max(Math.round(seasonDays), 1);
-  const step = end <= 70 ? 10 : end <= 140 ? 20 : 30;
-  const ticks: number[] = [];
-  for (let day = 0; day <= end; day += step) ticks.push(day);
-  if (ticks[ticks.length - 1] !== end) ticks.push(end);
-  return ticks;
 }
 
 function TargetPlantingNote({ payload }: { payload: YieldPayload }) {
