@@ -11,3 +11,4 @@ next-env.d.ts
 public/maplibre-gl-worker.mjs
 __pycache__/
 *.pyc
+.local-node/

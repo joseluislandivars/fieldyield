@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "FIELDYIELD_LOCAL_PREVIEW=1 next dev -H 127.0.0.1 -p 3457",
+    "dev": "node scripts/preview.mjs dev",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start -H 127.0.0.1 -p 3457",
-    "preview": "FIELDYIELD_LOCAL_PREVIEW=1 npm start",
+    "preview": "node scripts/preview.mjs",
     "test": "vitest run",
     "postinstall": "node scripts/copy-map-worker.mjs"
   },

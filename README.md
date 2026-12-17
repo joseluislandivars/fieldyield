@@ -28,15 +28,20 @@ The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units
 
 ## Run locally
 
-Install [Node.js 24](https://nodejs.org/), [download FieldYield](https://github.com/joseluislandivars/fieldyield/archive/refs/heads/main.zip), and unzip the project. Open a terminal in the project folder.
+[Download FieldYield for macOS or Windows](https://github.com/joseluislandivars/fieldyield/archive/refs/heads/main.zip) and extract the ZIP to a writable folder. Double-click **Start.command** on macOS or **Start.cmd** on Windows. Keep the terminal open while you work. Press **Ctrl+C** to stop.
+
+The first launch needs internet access and can take several minutes. The launcher uses Node.js 24 if installed. Otherwise it downloads and verifies a copy in this folder. Reopen the same launcher to use the saved build.
+
+**Manual setup** with [Node.js 24](https://nodejs.org/) in the extracted folder
 
 ```sh
 npm ci
 npm test
-npm run dev
+npm run build
+npm run preview
 ```
 
-Open [localhost:3457](http://localhost:3457). For a production preview, stop the development server and run `npm run build && npm run preview`.
+Open [localhost:3457](http://localhost:3457). Local estimates use public Earth Search imagery by default. If the satellite service fails, check for the sample data label before interpreting a chart.
 
 <details>
 <summary>Hosted API and database</summary>
@@ -44,6 +49,8 @@ Open [localhost:3457](http://localhost:3457). For a production preview, stop the
 Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share [rate limits](lib/api-limits.ts) through Postgres. The build applies [migrations](migrations/) when a database is configured. Set `FIELDYIELD_TEST_DATABASE_URL` to an isolated Postgres database to include the concurrency test.
 
 </details>
+
+[All four tools](https://joseluislandivars.github.io/nadir/) · Nadir, FieldYield, Parcel and Plot
 
 ## Credits
 
