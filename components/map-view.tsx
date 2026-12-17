@@ -4,7 +4,8 @@ import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, LayerSpecification, Map, MapMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
-import { BASEMAPS, type BasemapId } from "@/lib/basemaps";
+import { messages, type Language } from "@/lib/i18n";
+import { BASEMAPS, basemapStyle, type BasemapId } from "@/lib/basemaps";
 
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
@@ -17,6 +18,7 @@ export type MapApi = {
 };
 
 type Props = {
+  lang: Language;
   basemap: BasemapId;
   drawing: boolean;
   ring: LngLat[] | null;
@@ -28,7 +30,7 @@ type Props = {
   onComplete: (ring: LngLat[]) => void;
 };
 
-export function MapView({ basemap, drawing, ring, flyToken, flyTo, fitToken, fitRing, onReady, onComplete }: Props) {
+export function MapView({ lang, basemap, drawing, ring, flyToken, flyTo, fitToken, fitRing, onReady, onComplete }: Props) {
   const holder = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
   const draftRef = useRef<LngLat[]>([]);
@@ -123,11 +125,19 @@ export function MapView({ basemap, drawing, ring, flyToken, flyTo, fitToken, fit
   }, []);
 
   useEffect(() => {
+    const t = messages[lang];
+    mapRef.current?.getCanvas().setAttribute("aria-label", t.map);
+    const credits = holder.current?.querySelector(".maplibregl-ctrl-attrib-button");
+    credits?.setAttribute("aria-label", t.attribution);
+    credits?.setAttribute("title", t.attribution);
+  }, [lang]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(BASEMAPS[basemap]);
+    map.setStyle(basemapStyle(basemap, lang));
     map.once("style.load", () => paint(map, draftRef.current, ringRef.current));
-  }, [basemap]);
+  }, [basemap, lang]);
 
   useEffect(() => {
     const map = mapRef.current;

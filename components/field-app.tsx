@@ -1,18 +1,19 @@
 "use client";
 
 import { FileUp, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
+import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
+import { LANGUAGES, messages, equationText, fitSummary, indexName, type Language, type Labels } from "@/lib/i18n";
+import { notice, YIELD_RANGE_ERROR } from "@/lib/notices";
 import {
-  formatAcres,
-  formatLbsPerAcre,
-  formatThroughDay,
-  formatVersusFieldAverage,
-} from "@/lib/format";
+  DEFAULT_YIELD_UNIT, MAX_YIELD, YIELD_UNITS, formatYield, readYield, yieldInput, yieldNumber,
+  type YieldEntry, type YieldUnit,
+} from "@/lib/yield-units";
 import {
   buildNdviChart,
   downloadNdviPng,
@@ -27,7 +28,6 @@ import {
   DEFAULT_VEGETATION_INDEX,
   VEGETATION_INDEXES,
   chooseVegetationIndex,
-  vegetationIndexLabel,
   type VegetationIndex,
 } from "@/lib/vegetation";
 
@@ -48,6 +48,22 @@ type YieldPayload = {
 };
 
 export function FieldApp() {
+  const [lang, setLang] = useState<Language>("EN");
+  const [unit, setUnit] = useState<YieldUnit>(DEFAULT_YIELD_UNIT);
+  const t = messages[lang];
+  useEffect(() => {
+    document.documentElement.lang = t.locale;
+    document.querySelector('meta[name="description"]')?.setAttribute("content", `${t.lint} · Sentinel-2. ${t.credit}`);
+  }, [t]);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.("(max-width: 409px), (min-width: 768px) and (max-width: 879px)");
+    if (!media) return;
+    const update = () => setCompact(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const mapApi = useRef<MapApi | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [basemap, setBasemap] = useState<BasemapId>("satellite");
@@ -63,8 +79,8 @@ export function FieldApp() {
   const [plantingDate, setPlantingDate] = useState("");
   const [seasonDays, setSeasonDays] = useState("150");
   const [includedYears, setIncludedYears] = useState("");
-  const [cloudPercent, setCloudPercent] = useState(25);
-  const [yields, setYields] = useState<Record<number, string>>({});
+  const [cloudPercent, setCloudPercent] = useState(DEFAULT_CLOUD_PERCENT);
+  const [yields, setYields] = useState<Record<number, YieldEntry>>({});
   const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("texas_nass");
   const [vegetationIndex, setVegetationIndex] = useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX);
   const [progress, setProgress] = useState(0);
@@ -97,7 +113,7 @@ export function FieldApp() {
       setPlaces([]);
       return;
     }
-    const response = await fetch(`/api/geocode?q=${encodeURIComponent(text.trim())}`);
+    const response = await fetch(`/api/geocode?lang=${lang.toLowerCase()}&q=${encodeURIComponent(text.trim())}`);
     const body = (await response.json()) as { places?: Place[]; error?: string };
     setPlaces(body.places ?? []);
     if (body.error) setSearchNote(body.error);
@@ -121,6 +137,11 @@ export function FieldApp() {
       setError("Draw the field on the map first.");
       return;
     }
+    const history = years.map(year => ({ year, lbsPerAcre: yields[year]?.lbsPerAcre ?? null }));
+    if (history.some(({ lbsPerAcre: value }) => value != null && (!Number.isFinite(value) || value < 0 || value > MAX_YIELD))) {
+      setError(YIELD_RANGE_ERROR);
+      return;
+    }
     setBusy(true);
     setProgress(0);
     setResult(null);
@@ -136,10 +157,7 @@ export function FieldApp() {
           includedYears,
           yieldDefault,
           vegetationIndex,
-          yields: years.map((year) => ({
-            year,
-            lbsPerAcre: yields[year]?.trim() ? Number(yields[year]) : null,
-          })),
+          yields: history,
         }),
       });
       const contentType = response.headers.get("content-type") ?? "";
@@ -210,6 +228,7 @@ export function FieldApp() {
   return (
     <main>
       <MapView
+        lang={lang}
         basemap={basemap}
         drawing={drawing}
         ring={ring}
@@ -230,13 +249,13 @@ export function FieldApp() {
           className="search-pill glass"
           onSubmit={(event) => {
             event.preventDefault();
-            void searchPlaces(query);
+            void searchPlaces(query).catch(() => setSearchNote("Place search is unavailable. Enter latitude and longitude instead."));
           }}
         >
           <Search className="h-4 w-4 shrink-0" aria-hidden style={{ color: "#6e6e73" }} />
           <input
-            aria-label="Search places or coordinates"
-            placeholder="Search places or coordinates"
+            aria-label={t.search}
+            placeholder={compact ? t.shortSearch : t.search}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -251,6 +270,14 @@ export function FieldApp() {
             }}
           />
           <span className="coord-hint">{coordinateHint}</span>
+          <div className="languages" role="group" aria-label={t.language}>
+            {LANGUAGES.map(code => (
+              <button key={code} type="button" lang={messages[code].locale} title={messages[code].name}
+                aria-pressed={lang === code} onClick={() => setLang(code)}>
+                {code}
+              </button>
+            ))}
+          </div>
           {places.length > 0 ? (
             <div className="places">
               {places.map((place) => (
@@ -258,51 +285,51 @@ export function FieldApp() {
                   key={place.id}
                   type="button"
                   onClick={() => {
-                    setQuery(place.label);
+                    setQuery(place.label === "Unnamed place" ? t.unnamed : place.label);
                     setSearchNote("");
                     go(place.lng, place.lat);
                   }}
                 >
-                  <strong>{place.label}</strong>
-                  <span className="note"> {place.detail}</span>
+                  <strong>{place.label === "Unnamed place" ? t.unnamed : place.label}</strong>
+                  <span className="note"> {place.detail === "Place" ? t.place : place.detail}</span>
                 </button>
               ))}
             </div>
           ) : null}
         </form>
         <div className="toolbar">
-          <div className="tool-group glass" role="group" aria-label="Zoom">
-            <button type="button" className="tool" data-tip="Zoom in" aria-label="Zoom in" onClick={() => mapApi.current?.zoomIn()}>
+          <div className="tool-group glass" role="group" aria-label={t.zoom}>
+            <button type="button" className="tool" data-tip={t.zoomIn} aria-label={t.zoomIn} onClick={() => mapApi.current?.zoomIn()}>
               <Plus className="h-4 w-4" />
             </button>
-            <button type="button" className="tool" data-tip="Zoom out" aria-label="Zoom out" onClick={() => mapApi.current?.zoomOut()}>
+            <button type="button" className="tool" data-tip={t.zoomOut} aria-label={t.zoomOut} onClick={() => mapApi.current?.zoomOut()}>
               <Minus className="h-4 w-4" />
             </button>
           </div>
-          <div className="tool-group glass" role="group" aria-label="Field tools">
-            <button type="button" className="tool" data-tip="Map style" aria-label="Map style" aria-pressed={menu === "basemap"} onClick={() => setMenu((current) => current === "basemap" ? null : "basemap")}>
+          <div className="tool-group glass" role="group" aria-label={t.tools}>
+            <button type="button" className="tool" data-tip={t.style} aria-label={t.style} aria-pressed={menu === "basemap"} onClick={() => setMenu((current) => current === "basemap" ? null : "basemap")}>
               <Layers className="h-4 w-4" />
             </button>
-            <button type="button" className="tool" data-tip={drawing ? "Cancel drawing" : "Draw a field"} aria-label={drawing ? "Cancel drawing" : "Draw a field"} aria-pressed={drawing} onClick={() => { setDrawing((value) => !value); setMenu(null); if (!drawing) setRing(null); }}>
+            <button type="button" className="tool" data-tip={drawing ? t.cancel : t.draw} aria-label={drawing ? t.cancel : t.draw} aria-pressed={drawing} onClick={() => { setDrawing((value) => !value); setMenu(null); if (!drawing) setRing(null); }}>
               <Pentagon className="h-4 w-4" />
             </button>
-            <button type="button" className="tool" data-tip="Upload an area" aria-label="Upload an area" aria-pressed={menu === "upload"} onClick={() => setMenu((current) => current === "upload" ? null : "upload")}>
+            <button type="button" className="tool" data-tip={t.upload} aria-label={t.upload} aria-pressed={menu === "upload"} onClick={() => setMenu((current) => current === "upload" ? null : "upload")}>
               <FileUp className="h-4 w-4" />
             </button>
             {menu === "basemap" ? (
-              <div className="popover glass" role="menu" aria-label="Map style">
-                {BASEMAP_OPTIONS.map((option) => (
-                  <button key={option.id} type="button" className="menu-item" role="menuitemradio" aria-checked={basemap === option.id} onClick={() => { setBasemap(option.id); setMenu(null); }}>
-                    {option.label}
+              <div className="popover glass" role="menu" aria-label={t.style}>
+                {BASEMAP_OPTIONS.map((id) => (
+                  <button key={id} type="button" className="menu-item" role="menuitemradio" aria-checked={basemap === id} onClick={() => { setBasemap(id); setMenu(null); }}>
+                    {t[id]}
                   </button>
                 ))}
               </div>
             ) : null}
             {menu === "upload" ? (
               <div className="popover glass">
-                <p className="text-sm" style={{ fontWeight: 600 }}>Boundary</p>
-                <p className="help">GeoJSON, KML, KMZ, or zipped shapefile.</p>
-                <button type="button" className="primary" style={{ marginTop: 12, width: "100%" }} onClick={() => fileRef.current?.click()}>Choose file</button>
+                <p className="text-sm" style={{ fontWeight: 600 }}>{t.boundary}</p>
+                <p className="help">{t.formats}</p>
+                <button type="button" className="primary" style={{ marginTop: 12, width: "100%" }} onClick={() => fileRef.current?.click()}>{t.file}</button>
                 <input
                   ref={fileRef}
                   type="file"
@@ -322,44 +349,44 @@ export function FieldApp() {
       </div>
       {searchNote || drawing || acres != null ? (
         <div className="map-dock">
-          {searchNote ? <p className="map-toast glass">{searchNote}</p> : null}
-          {drawing ? <p className="map-toast glass">Click corners, then the first corner, to close.</p> : null}
+          {searchNote ? <p className="map-toast glass">{notice(searchNote, lang, unit)}</p> : null}
+          {drawing ? <p className="map-toast glass">{t.corners}</p> : null}
           {acres != null ? (
             <div className="area-pill glass">
-              <span>Field · {formatAcres(acres)}</span>
-              <button type="button" onClick={() => { setDrawing(false); setRing(null); setFitRing(null); }}>Clear</button>
+              <span>{t.field} · {acres.toLocaleString(t.locale, { maximumFractionDigits: acres >= 100 ? 0 : 1 })} acres</span>
+              <button type="button" onClick={() => { setDrawing(false); setRing(null); setFitRing(null); }}>{t.clear}</button>
             </div>
           ) : null}
         </div>
       ) : null}
       <div className="sheet-frame">
-      <section className="results-sheet" aria-label="Yield estimate">
-        <h1>Lint yield</h1>
-        <p className="help">Estimate only. Method by Dr. Juan A. Landivar.</p>
+      <section className="results-sheet" aria-label={t.estimate}>
+        <h1>{t.lint}</h1>
+        <p className="help">{t.credit}</p>
         <label className="field">
-          Planting date (optional)
+          {t.planting}
           <input
             type="date"
             value={plantingDate}
             onChange={(event) => setPlantingDate(event.target.value)}
           />
         </label>
-        {result ? <TargetPlantingNote payload={result} /> : null}
+        {result ? <TargetPlantingNote t={t} payload={result} /> : null}
         <label className="field">
-          Years
+          {t.years}
           <input value={includedYears} placeholder="2020, 2022, 2024" onChange={(event) => setIncludedYears(event.target.value)} />
         </label>
         <label className="field">
-          Season length (days)
+          {t.length}
           <input inputMode="numeric" value={seasonDays} onChange={(event) => setSeasonDays(event.target.value)} />
         </label>
         <label className="field">
-          Cloud cover ({cloudPercent}%)
-          <input type="range" min={0} max={100} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
-          <span className="help">Max cloud/shadow allowed over your field. Cloudy pixels are masked out; dates above this limit are skipped.</span>
+          {t.cloud} ({cloudPercent}%)
+          <input type="range" min={0} max={DEFAULT_CLOUD_PERCENT} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
+          <span className="help">{t.mask}</span>
         </label>
-        <h2>Vegetation index</h2>
-        <div className="choice" role="radiogroup" aria-label="Vegetation index">
+        <h2>{t.index}</h2>
+        <div className="choice" role="group" aria-label={t.index}>
           {VEGETATION_INDEXES.map((index) => (
             <button
               type="button"
@@ -367,26 +394,43 @@ export function FieldApp() {
               aria-pressed={vegetationIndex === index}
               onClick={() => setVegetationIndex((current) => chooseVegetationIndex(current, index))}
             >
-              {vegetationIndexLabel(index)}
+              {indexName(index, t)}
             </button>
           ))}
         </div>
-        <h2>Harvested yield (lbs/acre)</h2>
-        <div className="choice" role="radiogroup" aria-label="Harvested yield default">
-          <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>Texas NASS</button>
-          <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>Field</button>
+        <label className="field unit-field">
+          {t.unit}
+          <select value={unit} onChange={event => setUnit(event.target.value as YieldUnit)}>
+            {YIELD_UNITS.map(value => <option key={value} value={value}>{t.units[value]}</option>)}
+          </select>
+        </label>
+        <h2>{t.harvested} ({unit})</h2>
+        <div className="choice" role="group" aria-label={t.preset}>
+          <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>{t.texas_nass}</button>
+          <button type="button" aria-pressed={yieldDefault === "driscoll_field"} onClick={() => setYieldDefault("driscoll_field")}>{t.driscoll_field}</button>
         </div>
-        {years.map((year) => (
-          <label className="field" key={year}>
-            {year}
-            <input
-              inputMode="decimal"
-              placeholder={String(defaultHarvestedYield(year, yieldDefault).lbsPerAcre)}
-              value={yields[year] ?? ""}
-              onChange={(event) => setYields((current) => ({ ...current, [year]: event.target.value }))}
-            />
-          </label>
-        ))}
+        <div className="yield-row">
+          {years.map(year => {
+            const preset = defaultHarvestedYield(year, yieldDefault).lbsPerAcre;
+            const entry = yields[year];
+            return (
+              <label className="field" key={year}>
+                {year}
+                <input
+                  inputMode="decimal"
+                  aria-label={`${year} (${unit})`}
+                  title={`${year} · ${yieldInput(entry, unit, t.locale) || yieldNumber(preset, unit, t.locale, true)} ${unit}`}
+                  placeholder={yieldNumber(preset, unit, t.locale, true)}
+                  value={yieldInput(entry, unit, t.locale)}
+                  onChange={event => {
+                    const next = readYield(event.target.value, unit);
+                    setYields(current => ({ ...current, [year]: next }));
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
         <button
           type="button"
           className={busy ? "primary is-busy" : "primary"}
@@ -394,13 +438,13 @@ export function FieldApp() {
           onClick={() => void estimate()}
           disabled={busy}
         >
-          <span>{busy ? `Reading satellite dates... ${progress}%` : "Estimate lint yield"}</span>
+          <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
-        {error ? <p className="banner">{error}</p> : null}
-        {result ? <Results payload={result} /> : (
+        {error ? <p className="banner">{notice(error, lang, unit)}</p> : null}
+        {result ? <Results lang={lang} unit={unit} payload={result} /> : (
           <div className="stat">
-            <div className="stat-label">Predicted lint yield</div>
-            <div className="stat-value">— <span className="stat-unit">lbs/acre</span></div>
+            <div className="stat-label">{t.predicted}</div>
+            <div className="stat-value">— <span className="stat-unit">{unit}</span></div>
           </div>
         )}
       </section>
@@ -409,54 +453,55 @@ export function FieldApp() {
   );
 }
 
-function Results({ payload }: { payload: YieldPayload }) {
+function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Language; unit: YieldUnit }) {
+  const t = messages[lang];
   const estimate = payload.estimate;
   const percent = estimate.percent;
   const through = estimate.percentThroughDay;
   const index = payload.vegetationIndex ?? DEFAULT_VEGETATION_INDEX;
-  const indexLabel = vegetationIndexLabel(index);
+  const indexLabel = indexName(index, t);
   return (
     <div>
-      {payload.dataSource === "sample" ? <p className="banner">{payload.sampleReason}</p> : null}
+      {payload.dataSource === "sample" ? <p className="banner">{t.sample}</p> : null}
       <div className="stat">
-        <div className="stat-label">Predicted lint yield</div>
+        <div className="stat-label">{t.predicted}</div>
         <div className="stat-value">
-          {estimate.predictedLbsPerAcre == null ? "Not available" : formatLbsPerAcre(estimate.predictedLbsPerAcre)}
+          {estimate.predictedLbsPerAcre == null ? t.unavailable : formatYield(estimate.predictedLbsPerAcre, unit, t.locale)}
         </div>
       </div>
       <div className="stat">
-        <div className="stat-label">Field average</div>
+        <div className="stat-label">{t.average}</div>
         <div className="stat-value">
-          {percent == null || through == null ? "Not available" : formatVersusFieldAverage(percent)}
+          {percent == null || through == null ? t.unavailable : fieldPercent(percent, t)}
         </div>
-        {percent == null || through == null ? <p className="help">{estimate.percentUnavailable}</p> : <p className="help">{formatThroughDay(through)}</p>}
+        {percent == null || through == null ? <p className="help">{notice(estimate.percentUnavailable, lang, unit)}</p> : <p className="help">{t.through} {through} {through === 1 ? t.day : t.days} {t.after}</p>}
       </div>
-      {estimate.yieldComparison ? <YieldComparison comparison={estimate.yieldComparison} /> : null}
-      <p className="help">{estimate.fitNote}</p>
-      {estimate.slopeNote ? <p className="help">{estimate.slopeNote}</p> : null}
-      {estimate.equation ? <p className="help">{equationText(estimate.equation, indexLabel)}</p> : null}
-      <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
-      <SeasonTable curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} indexLabel={indexLabel} />
-      <h2>{indexLabel} 5-day comparison</h2>
+      {estimate.yieldComparison ? <YieldComparison t={t} unit={unit} comparison={estimate.yieldComparison} /> : null}
+      <p className="help">{fitSummary(estimate.yieldComparison, unit, t)}</p>
+      {estimate.slopeNote ? <p className="help">{t.slope.replace("{index}", indexLabel)}</p> : null}
+      {estimate.equation ? <p className="help">{equationText(estimate.equation, indexLabel, unit, t)}</p> : null}
+      <CurveChart estimate={estimate} t={t} unit={unit} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
+      <SeasonTable t={t} unit={unit} curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} indexLabel={indexLabel} />
+      <h2>{indexLabel} · {t.comparison}</h2>
       <div className="table-scroll">
         <table className="dense">
           <thead>
             <tr>
-              <th className="num">DAP</th>
-              <th className="num">This yr</th>
-              <th className="num">Mean</th>
+              <th className="num" title={t.axis}>{t.dap}</th>
+              <th className="num">{t.current}</th>
+              <th className="num">{t.mean}</th>
               <th className="num">Δ</th>
-              <th className="num">% diff</th>
+              <th className="num">{t.diff}</th>
             </tr>
           </thead>
           <tbody>
             {estimate.series.map((point) => (
               <tr key={point.day}>
                 <td className="num">{point.day}</td>
-                <td className="num">{ndviDigits(point.currentNdvi)}</td>
-                <td className="num">{ndviDigits(point.earlierMeanNdvi)}</td>
-                <td className="num">{deltaDigits(point.currentNdvi, point.earlierMeanNdvi)}</td>
-                <td className="num">{percentDiff(point.ratio, point.includedInPercent)}</td>
+                <td className="num">{ndviDigits(point.currentNdvi, t)}</td>
+                <td className="num">{ndviDigits(point.earlierMeanNdvi, t)}</td>
+                <td className="num">{deltaDigits(point.currentNdvi, point.earlierMeanNdvi, t)}</td>
+                <td className="num">{percentDiff(point.ratio, point.includedInPercent, t)}</td>
               </tr>
             ))}
           </tbody>
@@ -467,11 +512,14 @@ function Results({ payload }: { payload: YieldPayload }) {
 }
 
 function SeasonTable({
+  t, unit,
   curves,
   spans,
   estimate,
   indexLabel,
 }: {
+  t: Labels;
+  unit: YieldUnit;
   curves: SeasonCurve[];
   spans: { year: number; start: string; end: string }[];
   estimate: Estimate;
@@ -482,12 +530,12 @@ function SeasonTable({
       <table className="dense">
         <thead>
           <tr>
-            <th>Year</th>
-            <th>Season</th>
-            <th className="num">Clear</th>
-            <th className="num">Fit</th>
-            <th className="num">Avg {indexLabel}</th>
-            <th className="num">Yield</th>
+            <th>{t.year}</th>
+            <th>{t.season}</th>
+            <th className="num">{t.clearDates}</th>
+            <th className="num">{t.fit}</th>
+            <th className="num">{t.mean} {indexLabel}</th>
+            <th className="num">{t.yield} ({unit})</th>
           </tr>
         </thead>
         <tbody>
@@ -498,11 +546,11 @@ function SeasonTable({
             return (
               <tr key={curve.year}>
                 <td>{curve.year}</td>
-                <td>{span ? `${monthDay(span.start)} - ${monthDay(span.end)}` : "—"}</td>
+                <td>{span ? `${monthDay(span.start, t)} - ${monthDay(span.end, t)}` : "—"}</td>
                 <td className="num">{curve.clearDates}</td>
-                <td className="num">{curve.ok && curve.r2 != null ? curve.r2.toFixed(2) : "—"}</td>
-                <td className="num">{curve.ok && curve.rAvg != null ? curve.rAvg.toFixed(3) : "—"}</td>
-                <td className="num">{yieldLbs == null ? "—" : Math.round(yieldLbs).toLocaleString("en-US")}</td>
+                <td className="num">{curve.ok && curve.r2 != null ? fixed(curve.r2, 2, t) : "—"}</td>
+                <td className="num">{curve.ok && curve.rAvg != null ? fixed(curve.rAvg, 3, t) : "—"}</td>
+                <td className="num">{yieldLbs == null ? "—" : yieldNumber(yieldLbs, unit, t.locale)}</td>
               </tr>
             );
           })}
@@ -512,70 +560,74 @@ function SeasonTable({
   );
 }
 
-function monthDay(iso: string): string {
-  return `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+function monthDay(iso: string, t: Labels): string {
+  return new Date(iso).toLocaleDateString(t.locale, { timeZone: "UTC", month: "2-digit", day: "2-digit" });
 }
 
-function ndviDigits(value: number | null): string {
-  return value == null ? "—" : value.toFixed(3);
+function fixed(value: number, digits: number, t: Labels) {
+  return value.toLocaleString(t.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-function deltaDigits(current: number | null, mean: number | null): string {
+function ndviDigits(value: number | null, t: Labels): string {
+  return value == null ? "—" : fixed(value, 3, t);
+}
+
+function fieldPercent(percent: number, t: Labels) {
+  const magnitude = Math.abs(percent);
+  if (magnitude < 0.05) return `0% · ${t.same}`;
+  const value = magnitude.toLocaleString(t.locale, { maximumFractionDigits: magnitude >= 10 ? 0 : 1 });
+  return `${value}% ${percent > 0 ? t.above : t.below} ${t.versus}`;
+}
+
+function deltaDigits(current: number | null, mean: number | null, t: Labels): string {
   if (current == null || mean == null) return "—";
   const delta = current - mean;
-  const text = Math.abs(delta).toFixed(3);
-  if (Math.abs(delta) < 0.0005) return "0.000";
+  const text = fixed(Math.abs(delta), 3, t);
+  if (Math.abs(delta) < 0.0005) return fixed(0, 3, t);
   return delta > 0 ? `+${text}` : `−${text}`;
 }
 
-function percentDiff(ratio: number | null, included: boolean): string {
+function percentDiff(ratio: number | null, included: boolean, t: Labels): string {
   if (ratio == null || !included) return "—";
   const percent = (ratio - 1) * 100;
   if (Math.abs(percent) < 0.05) return "0%";
   const digits = Math.abs(percent) >= 10 ? 0 : 1;
-  const text = Math.abs(percent).toFixed(digits);
+  const text = fixed(Math.abs(percent), digits, t);
   return percent > 0 ? `+${text}%` : `−${text}%`;
 }
 
-function YieldComparison({ comparison }: { comparison: NonNullable<Estimate["yieldComparison"]> }) {
+function YieldComparison({ comparison, unit, t }: { unit: YieldUnit; t: Labels; comparison: NonNullable<Estimate["yieldComparison"]> }) {
   const gap = comparison.differenceLbsPerAcre;
   return (
     <div className="stat">
-      <div className="stat-label">Historical average</div>
-      <div className="stat-value">{formatLbsPerAcre(comparison.averageLbsPerAcre)}</div>
+      <div className="stat-label">{t.history}</div>
+      <div className="stat-value">{formatYield(comparison.averageLbsPerAcre, unit, t.locale)}</div>
       {gap == null || comparison.relation == null ? null : (
-        <p className="help">{formatLbsPerAcre(Math.abs(gap))} {comparison.relation}.</p>
+        <p className="help">{comparison.relation === "about the same" ? t.same : `${formatYield(Math.abs(gap), unit, t.locale)} ${t[comparison.relation]}`}.</p>
       )}
     </div>
   );
 }
 
-function equationText(equation: NonNullable<Estimate["equation"]>, indexLabel: string): string {
-  const { a, b, c, kind } = equation;
-  if (kind === "linear") return `${formatCoefficient(b)}×${indexLabel} + ${formatCoefficient(c)} lbs/acre.`;
-  return `${formatCoefficient(a)}×${indexLabel}² + ${formatCoefficient(b)}×${indexLabel} + ${formatCoefficient(c)} lbs/acre.`;
-}
-
-function formatCoefficient(value: number): string {
-  const rounded = Math.round(value * 1000) / 1000;
-  return rounded.toLocaleString("en-US");
-}
-
 function CurveChart({
-  curves,
+  t, unit, estimate,
   seasonDays,
   targetYear,
   indexLabel,
   vegetationIndex,
 }: {
-  curves: SeasonCurve[];
+  t: Labels;
+  unit: YieldUnit;
+  estimate: Estimate;
   seasonDays: number;
   targetYear: number;
   indexLabel: string;
   vegetationIndex: VegetationIndex;
 }) {
-  const chart = useMemo(() => buildNdviChart(curves, seasonDays, indexLabel), [curves, seasonDays, indexLabel]);
-  const button = ndviDownloadButton();
+  const chart = useMemo(() => buildNdviChart(estimate.curves, seasonDays, indexLabel, {
+    t, unit, estimate,
+  }), [estimate, seasonDays, indexLabel, t, unit]);
+  const button = ndviDownloadButton(t);
   const { width, height, left, top, plotRight, plotBottom, lineWidth, yTicks, xTicks, series, meanPoints, yLabel, xLabel } = chart;
   return (
     <>
@@ -585,14 +637,14 @@ function CurveChart({
           type={button.type}
           className={button.className}
           onClick={() => {
-            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex), ndviPngPixelSize(chart)).catch(() => undefined);
+            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t), ndviPngPixelSize(chart)).catch(() => undefined);
           }}
         >
           {button.label}
         </button>
       </div>
       <figure className="chart-block">
-        <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Modeled ${indexLabel} against days after planting`}>
+        <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t.chart.replace("{index}", indexLabel)}>
           {yTicks.map((tick) => (
             <line key={`grid-${tick.value}`} x1={left} x2={plotRight} y1={tick.y} y2={tick.y} stroke="#e6e6ea" strokeWidth={1} />
           ))}
@@ -613,10 +665,10 @@ function CurveChart({
           <text x={yLabel.x} y={yLabel.y} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 ${yLabel.x} ${yLabel.y})`}>{yLabel.text}</text>
           <text x={xLabel.x} y={xLabel.y} textAnchor="middle" fontSize="11" fill="#6e6e73">{xLabel.text}</text>
           {series.map((item) => (
-            <polyline key={item.year} fill="none" stroke={item.color} strokeWidth={lineWidth} strokeLinejoin="round" strokeLinecap="round" points={item.points} />
+            <polyline key={item.year} fill="none" stroke={item.color} strokeWidth={lineWidth} strokeLinejoin="round" strokeLinecap="round" points={item.points}><title>{item.label}</title></polyline>
           ))}
           {meanPoints ? (
-            <polyline fill="none" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinejoin="round" strokeLinecap="round" points={meanPoints} />
+            <polyline fill="none" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinejoin="round" strokeLinecap="round" points={meanPoints}><title>{t.legend}</title></polyline>
           ) : null}
         </svg>
         <ul className="chart-legend">
@@ -625,7 +677,7 @@ function CurveChart({
               <svg width="22" height="10" aria-hidden="true">
                 <line x1="1" y1="5" x2="21" y2="5" stroke={item.color} strokeWidth={lineWidth} strokeLinecap="round" />
               </svg>
-              <span>{item.year}</span>
+              <span>{item.label}</span>
             </li>
           ))}
           {meanPoints ? (
@@ -633,7 +685,7 @@ function CurveChart({
               <svg width="22" height="10" aria-hidden="true">
                 <line x1="1" y1="5" x2="21" y2="5" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinecap="round" />
               </svg>
-              <span>Mean (all years)</span>
+              <span>{t.legend}</span>
             </li>
           ) : null}
         </ul>
@@ -642,17 +694,11 @@ function CurveChart({
   );
 }
 
-function TargetPlantingNote({ payload }: { payload: YieldPayload }) {
+function TargetPlantingNote({ payload, t }: { payload: YieldPayload; t: Labels }) {
   const year = Number(payload.plantingDate.slice(0, 4));
   const target = payload.plantingDates.find((row) => row.year === year);
   if (!target || target.source === "entered" || !isIsoDate(target.date)) return null;
-  const label = target.source === "fallback" ? "Fallback planting date" : "Estimated planting date";
-  return <p className="help">{label}: {formatMonthDayYear(target.date)}</p>;
+  const label = target.source === "fallback" ? t.fallback : t.estimated;
+  const date = new Date(target.date).toLocaleDateString(t.locale, { dateStyle: "medium", timeZone: "UTC" });
+  return <p className="help">{label} · {date}</p>;
 }
-
-function formatMonthDayYear(iso: string): string {
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const month = months[Number(iso.slice(5, 7)) - 1] ?? "";
-  return `${month} ${Number(iso.slice(8, 10))}, ${iso.slice(0, 4)}`;
-}
-

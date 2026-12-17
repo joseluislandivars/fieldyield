@@ -1,3 +1,4 @@
+import type { Language } from "./i18n";
 import type { StyleSpecification } from "maplibre-gl";
 
 export type BasemapId = "satellite" | "cloudless" | "streets" | "none";
@@ -43,9 +44,24 @@ export const BASEMAPS: Record<BasemapId, string | StyleSpecification> = {
   },
 };
 
-export const BASEMAP_OPTIONS: { id: BasemapId; label: string }[] = [
-  { id: "satellite", label: "Satellite" },
-  { id: "cloudless", label: "Cloudless" },
-  { id: "streets", label: "Streets" },
-  { id: "none", label: "None" },
-];
+export const BASEMAP_OPTIONS: BasemapId[] = ["satellite", "cloudless", "streets", "none"];
+
+const credits = {
+  satellite: {
+    ES: "Imágenes © Esri — Fuentes: Esri, Maxar, Earthstar Geographics y la comunidad de usuarios de SIG",
+    PT: "Imagens © Esri — Fontes: Esri, Maxar, Earthstar Geographics e a comunidade de usuários de SIG",
+  },
+  cloudless: {
+    ES: "Sentinel-2 sin nubes © ESA, producido por EOX",
+    PT: "Sentinel-2 sem nuvens © ESA, produzido pela EOX",
+  },
+};
+
+export function basemapStyle(id: BasemapId, lang: Language) {
+  const style = BASEMAPS[id];
+  if (lang === "EN" || typeof style === "string" || (id !== "satellite" && id !== "cloudless")) return style;
+  const copy = structuredClone(style);
+  const source = copy.sources[id];
+  if (source.type === "raster") source.attribution = credits[id][lang];
+  return copy;
+}

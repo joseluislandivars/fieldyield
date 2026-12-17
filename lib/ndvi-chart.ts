@@ -1,12 +1,11 @@
-import { ndviChartTicks, type SeasonCurve } from "@/lib/yield";
+import { messages, type Labels } from "./i18n";
+import { formatYield, type YieldUnit } from "./yield-units";
+import { ndviChartTicks, type Estimate, type SeasonCurve } from "@/lib/yield";
 import { DEFAULT_VEGETATION_INDEX, vegetationPngSlug, type VegetationIndex } from "@/lib/vegetation";
 
 export const NDVI_CHART_COLORS = ["#0071e3", "#8e8e93", "#30a14e", "#bf5af2", "#ff9f0a", "#ff375f"] as const;
-export const NDVI_DOWNLOAD_LABEL = "Download PNG";
 export const NDVI_PNG_SCALE = 2;
 export const NDVI_CHART_TITLE = "NDVI";
-export const NDVI_X_LABEL = "Days after planting";
-export const NDVI_MEAN_LABEL = "Mean (all years)";
 export const NDVI_LINE_WIDTH = 1.75;
 
 const PLOT_WIDTH = 420;
@@ -22,6 +21,7 @@ export type NdviTick = { value: number; x: number; y: number; label: string };
 
 export type NdviSeries = {
   year: number;
+  label: string;
   color: string;
   points: string;
   current: boolean;
@@ -29,6 +29,8 @@ export type NdviSeries = {
 
 export type NdviChart = {
   title: string;
+  meanLabel: string;
+  prediction: string;
   width: number;
   height: number;
   left: number;
@@ -46,12 +48,13 @@ export type NdviChart = {
   exportHeight: number;
 };
 
-export function ndviDownloadButton(): { type: "button"; label: string; className: string } {
-  return { type: "button", label: NDVI_DOWNLOAD_LABEL, className: "chart-download" };
+export function ndviDownloadButton(t = messages.EN): { type: "button"; label: string; className: string } {
+  return { type: "button", label: t.download, className: "chart-download" };
 }
 
-export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX): string {
-  return `fieldyield-${vegetationPngSlug(index)}-${targetYear}.png`;
+export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX, t = messages.EN): string {
+  const slug = index === "canopeo" ? t.canopy.toLowerCase().replaceAll(" ", "-") : vegetationPngSlug(index);
+  return `fieldyield-${slug}-${targetYear}.png`;
 }
 
 export function ndviTargetYear(curves: { year: number; kind: string }[], plantingDate: string): number {
@@ -66,7 +69,14 @@ export function ndviPngPixelSize(chart: Pick<NdviChart, "exportWidth" | "exportH
   return { width: chart.exportWidth * scale, height: chart.exportHeight * scale, scale };
 }
 
-export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title = NDVI_CHART_TITLE): NdviChart {
+export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title = NDVI_CHART_TITLE,
+  display?: { t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields"> },
+): NdviChart {
+  const t = display?.t ?? messages.EN;
+  const predicted = display?.estimate.predictedLbsPerAcre;
+  const prediction = display
+    ? `${t.predicted} · ${predicted == null ? t.unavailable + " (" + display.unit + ")" : formatYield(predicted, display.unit, t.locale)}`
+    : "";
   const width = PLOT_WIDTH;
   const height = PLOT_HEIGHT;
   const left = PLOT_LEFT;
@@ -77,7 +87,7 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title 
   const yMax = chartYMax(curves);
   const xOf = (day: number) => left + (day / spanDays) * (plotRight - left);
   const yOf = (value: number) => plotBottom - (value / yMax) * (plotBottom - top);
-  const yTicks = yTickValues(yMax).map((value) => ({ value, x: left, y: yOf(value), label: value.toFixed(1) }));
+  const yTicks = yTickValues(yMax).map((value) => ({ value, x: left, y: yOf(value), label: value.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }));
   const xTicks = dayTicks(spanDays).map((value) => ({ value, x: xOf(value), y: plotBottom, label: String(value) }));
   const series = curves.flatMap((curve, index) => {
     const points = curve.grid
@@ -85,8 +95,11 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title 
       .map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`)
       .join(" ");
     if (!points) return [];
+    const lbs = curve.kind === "current" ? predicted :
+      display?.estimate.harvestedYields.find(row => row.year === curve.year)?.lbsPerAcre;
+    const label = display && lbs != null ? `${curve.year} · ${formatYield(lbs, display.unit, t.locale)}` : String(curve.year);
     return [{
-      year: curve.year,
+      year: curve.year, label,
       color: NDVI_CHART_COLORS[index % NDVI_CHART_COLORS.length] ?? NDVI_CHART_COLORS[0],
       points,
       current: curve.kind === "current",
@@ -95,7 +108,7 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title 
   const meanPoints = meanNdviPoints(curves)
     .map((point) => `${xOf(point.day)},${yOf(point.ndvi)}`)
     .join(" ");
-  const legend = legendLayout(series, Boolean(meanPoints), width);
+  const legend = legendLayout(series, meanPoints ? t.legend : "", width);
   return {
     width,
     height,
@@ -107,19 +120,25 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title 
     yTicks,
     xTicks,
     title,
+    prediction,
+    meanLabel: t.legend,
     yLabel: { x: 16, y: top + (plotBottom - top) / 2, text: title },
-    xLabel: { x: left + (plotRight - left) / 2, y: height - 8, text: NDVI_X_LABEL },
+    xLabel: { x: left + (plotRight - left) / 2, y: height - 8, text: t.axis },
     series,
     meanPoints,
     exportWidth: width,
-    exportHeight: TITLE_BAND + height + legend.height,
+    exportHeight: TITLE_BAND + height + legend.height + (prediction ? 22 : 0),
   };
 }
 
 export function renderNdviPngSvg(chart: NdviChart, scale = NDVI_PNG_SCALE): string {
   const pixel = ndviPngPixelSize(chart, scale);
-  const legend = legendLayout(chart.series, Boolean(chart.meanPoints), chart.exportWidth);
+  const legend = legendLayout(chart.series, chart.meanPoints ? chart.meanLabel : "", chart.exportWidth);
   const font = xml(FONT);
+  const titleHeight = TITLE_BAND + (chart.prediction ? 22 : 0);
+  const subtitle = chart.prediction
+    ? `<text x="2" y="42" font-family="${font}" font-size="12" fill="#1d1d1f">${xml(chart.prediction)}</text>`
+    : "";
   const plot = [
     ...chart.yTicks.map((tick) => `<line x1="${chart.left}" x2="${chart.plotRight}" y1="${tick.y}" y2="${tick.y}" stroke="#e6e6ea" stroke-width="1"/>`),
     `<line x1="${chart.left}" y1="${chart.top}" x2="${chart.left}" y2="${chart.plotBottom}" stroke="#1d1d1f" stroke-width="1"/>`,
@@ -139,7 +158,7 @@ export function renderNdviPngSvg(chart: NdviChart, scale = NDVI_PNG_SCALE): stri
     const fill = item.current ? "#1d1d1f" : "#6e6e73";
     return `<line x1="${item.x + 1}" y1="${item.y}" x2="${item.x + 21}" y2="${item.y}" stroke="${item.color}" stroke-width="${chart.lineWidth}" stroke-linecap="round"${dash}/><text x="${item.x + 28}" y="${item.y}" dominant-baseline="middle" font-family="${font}" font-size="12"${weight} fill="${fill}">${xml(item.label)}</text>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixel.width}" height="${pixel.height}" viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"><rect width="${chart.exportWidth}" height="${chart.exportHeight}" fill="#ffffff"/><text x="1" y="22" font-family="${font}" font-size="17" font-weight="600" fill="#1d1d1f">${xml(chart.title)}</text><g transform="translate(0,${TITLE_BAND})">${plot}</g><g id="ndvi-legend" transform="translate(0,${TITLE_BAND + chart.height + legend.offset})">${legendMarkup}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixel.width}" height="${pixel.height}" viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"><rect width="${chart.exportWidth}" height="${chart.exportHeight}" fill="#ffffff"/><text x="1" y="22" font-family="${font}" font-size="17" font-weight="600" fill="#1d1d1f">${xml(chart.title)}</text>${subtitle}<g transform="translate(0,${titleHeight})">${plot}</g><g id="ndvi-legend" transform="translate(0,${titleHeight + chart.height + legend.offset})">${legendMarkup}</g></svg>`;
 }
 
 export function downloadNdviPng(svg: string, filename: string, pixelSize: { width: number; height: number }): Promise<void> {
@@ -235,14 +254,14 @@ function meanNdviPoints(curves: SeasonCurve[]): { day: number; ndvi: number }[] 
 
 type LegendItem = { x: number; y: number; label: string; color: string; dashed: boolean; current: boolean };
 
-function legendLayout(series: NdviSeries[], includeMean: boolean, width: number): { items: LegendItem[]; height: number; offset: number } {
+function legendLayout(series: NdviSeries[], meanLabel: string, width: number): { items: LegendItem[]; height: number; offset: number } {
   const entries: { label: string; color: string; dashed: boolean; current: boolean }[] = series.map((item) => ({
-    label: String(item.year),
+    label: item.label,
     color: item.color,
     dashed: false,
     current: item.current,
   }));
-  if (includeMean) entries.push({ label: NDVI_MEAN_LABEL, color: "#1d1d1f", dashed: true, current: false });
+  if (meanLabel) entries.push({ label: meanLabel, color: "#1d1d1f", dashed: true, current: false });
   const items: LegendItem[] = [];
   let x = 2;
   let y = 10;

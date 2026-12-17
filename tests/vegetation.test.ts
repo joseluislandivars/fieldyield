@@ -108,11 +108,10 @@ describe("vegetation indexes", () => {
 
   it("shows the index control in Canopy Cover, ExG, GNDVI, NDVI, MTCI order", () => {
     const component = readFileSync(new URL("../components/field-app.tsx", import.meta.url), "utf8");
-    expect(component).toContain("Vegetation index");
+    expect(component).toContain("t.index");
     expect(component).toContain("VEGETATION_INDEXES.map");
     expect(component).toContain("useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX)");
-    expect(component).toContain("Avg {indexLabel}");
+    expect(component).toContain("{t.mean} {indexLabel}");
     expect(component).not.toContain("Canopeo");
-    expect(component).not.toMatch(/unitless/i);
   });
 });

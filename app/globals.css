@@ -122,7 +122,7 @@ select:focus-visible {
   top: max(0.75rem, var(--safe-top));
   left: max(0.75rem, var(--safe-left));
   display: flex;
-  width: min(400px, calc(100vw - 1.5rem - var(--safe-left) - var(--safe-right)));
+  width: min(480px, calc(100vw - 1.5rem - var(--safe-left) - var(--safe-right)));
   flex-direction: column;
   align-items: flex-start;
   gap: 0.5rem;
@@ -142,7 +142,7 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
   border-radius: 22px;
-  padding: 0 12px;
+  padding: 0 7px 0 12px;
 }
 
 .search-pill input {
@@ -153,7 +153,6 @@ select:focus-visible {
   border: 0;
   background: transparent;
   font-size: 15px;
-  outline: none;
 }
 
 .search-pill input::placeholder {
@@ -173,6 +172,33 @@ select:focus-visible {
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+.languages {
+  display: flex;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.10);
+}
+
+.languages button {
+  width: 34px;
+  height: 26px;
+  border-radius: 999px;
+  color: #5e5e63;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.languages button[aria-pressed="true"] {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+@media (max-width: 439px), (min-width: 768px) and (max-width: 939px) {
+  .coord-hint { display: none; }
 }
 
 .places {
@@ -391,13 +417,50 @@ select:focus-visible {
   font-size: 13px;
 }
 
-.field input {
+.field input,
+.field select {
+  min-width: 0;
   border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 10px;
   background: white;
   padding: 8px 10px;
   color: var(--ink);
   font-size: 15px;
+}
+
+.unit-field {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.unit-field select {
+  max-width: 100%;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.yield-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(72px, 1fr);
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px;
+  margin: 0 -4px 8px;
+}
+
+.yield-row .field {
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.yield-row input {
+  width: 100%;
+  padding: 8px 4px;
+  font-size: 14px;
 }
 
 .primary {
@@ -434,6 +497,7 @@ select:focus-visible {
 
 .choice {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 8px 0;
 }
@@ -596,7 +660,7 @@ td.num {
   }
 
   .map-chrome {
-    width: min(360px, calc(100vw - 440px - 2rem));
+    width: min(480px, calc(100vw - 440px - 2.5rem));
   }
 
   .toolbar {
@@ -650,9 +714,15 @@ td.num {
 }
 
 @media (max-width: 767px) {
+  .map-dock {
+    left: 12px;
+    bottom: calc(var(--map-row) + 38px);
+    max-width: calc(100vw - 24px);
+  }
+
   .popover {
     top: calc(100% + 8px);
-    left: 0;
+    left: min(0px, calc(100vw - 352px));
   }
 
   .tool[aria-pressed="true"]::after {

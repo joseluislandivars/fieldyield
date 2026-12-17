@@ -1,4 +1,5 @@
 import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
+import { MAX_YIELD } from "@/lib/yield-units";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
@@ -142,8 +143,8 @@ function parseBody(body: unknown) {
     throw new UserError("Season length must be between 30 and 220 days.");
   }
   const cloudPercent = Number(record.cloudPercent ?? DEFAULT_CLOUD_PERCENT);
-  if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > 100) {
-    throw new UserError("Cloud cover must be between 0 and 100 percent.");
+  if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > DEFAULT_CLOUD_PERCENT) {
+    throw new UserError(`Cloud cover must be between 0 and ${DEFAULT_CLOUD_PERCENT}%.`);
   }
   const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "");
   const priorYears = new Set(
@@ -177,7 +178,7 @@ function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsP
     if (raw == null || raw === "") continue;
     const lbsPerAcre = Number(raw);
     if (!allowed.has(year)) continue;
-    if (!Number.isFinite(lbsPerAcre) || lbsPerAcre < 0 || lbsPerAcre > 8000) {
+    if (!Number.isFinite(lbsPerAcre) || lbsPerAcre < 0 || lbsPerAcre > MAX_YIELD) {
       throw new UserError("A harvested yield must be between 0 and 8,000 lbs/acre.");
     }
     yields.push({ year, lbsPerAcre });

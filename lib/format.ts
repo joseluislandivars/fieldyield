@@ -21,10 +21,6 @@ export function formatNdvi(value: number): string {
   return trimNumber(value, 3);
 }
 
-export function formatUnitless(value: number, digits = 3): string {
-  return trimNumber(value, digits);
-}
-
 export function formatRatio(value: number): string {
   return trimNumber(value, 3);
 }

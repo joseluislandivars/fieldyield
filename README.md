@@ -1,6 +1,8 @@
 # FieldYield
 
-FieldYield estimates cotton **lint yield in lbs/acre** (pounds of lint per acre) for a field you draw on a map. The yield is an **estimate only**. The method is from **Dr. Juan A. Landivar**.
+FieldYield estimates cotton **lint yield** for a field you draw on a map. The yield is an **estimate only**. The method is from **Dr. Juan A. Landivar**.
+
+Choose **EN**, **ES**, or **PT** in the search bar. English is the default. The chart and its PNG export follow the language and yield unit selected on the page.
 
 The map follows the same idea as [Nadir](https://github.com/joseluislandivars/nadir-imagery-discovery): search a place or coordinates and switch basemaps.
 
@@ -21,15 +23,16 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield 
 3. Planting date is optional. A date you type is day 0 only for that year. Leave it blank to estimate the target year too. Days after planting are counted from each year's own planting date.
 4. Optionally list the years to include, such as `2025, 2023, 2021, 2019`. With a blank planting date, the latest listed year is the target and the others are earlier yield inputs. The current calendar year is not added. Leave both blank to use the current Chicago year and the five years before it. A typed planting date still sets the target year if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the earlier years.
 5. Leave the season at 150 days, or change the season length. **150 days is only a rough Texas cotton season.** Each included year runs from its planting date through that many days.
-6. Set the cloud-cover limit. It starts at **25 percent**. That is the maximum cloud and shadow allowed over the field. Cloudy pixels are masked out, and a date above this limit is skipped. Planting-date estimates do not use this limit.
-7. Harvested yield, in **lbs/acre**, starts from Texas NASS for that year, or from Field if you switch to it. A number you type replaces that year. One default is always selected.
+6. Set the cloud-cover limit. The default and maximum are **25%**. That is the maximum cloud and shadow allowed over the field. Cloudy pixels are masked out, and a date above this limit is skipped. Planting-date estimates do not use this limit.
+7. Choose **lbs/acre** (default), **kg/ha**, **@/ha**, or **qq/ha**. Calculations use lbs/acre throughout. One lb/acre equals 1.12085116 kg/ha. An arroba is 15 kg and a quintal is 100 kg. Switching units leaves the original values intact.
+8. Harvested yield starts from Texas NASS for that year, or from Field if you switch to it. A number you type replaces that year. One default is always selected.
 
 Each year without a typed date gets a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If you typed a date and an earlier year cannot be estimated, that year uses the month and day you entered and is labeled **Fallback**. If the planting date is blank and a year cannot be estimated, it uses the median month and day of the years detected in that run, or April 1 when none are detected. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**. When the target date was estimated or is a fallback, the page shows one line such as “Estimated planting date: Mar 24, 2025”.
 
 ## What you see
 
-- **Predicted lint yield**, in lbs/acre.
-- **Percent above or below the field average**, including mid-season, through the latest day that has satellite data. This still appears when past yields are blank. It uses modeled NDVI only.
+- **Predicted lint yield** in the selected unit.
+- **Percent above or below the field average**, including mid-season, through the latest day that has satellite data. This still appears when past yields are blank. It uses the modeled vegetation index only.
 - **Season average** of the selected vegetation index (Canopy Cover, ExG, GNDVI, NDVI, or MTCI). This is calculated. You do not type it. NDVI is the default.
 - The curve and the 5-day series for each season, with units on every value.
 

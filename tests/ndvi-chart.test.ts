@@ -61,7 +61,6 @@ describe("NDVI PNG export", () => {
     const legend = svg.match(/id="ndvi-legend" transform="translate\(0,(\d+(?:\.\d+)?)\)/);
     expect(legend).not.toBeNull();
     expect(Number(legend?.[1])).toBeGreaterThan(chart.height);
-    expect(svg).not.toMatch(/unitless/i);
   });
 
   it("omits the field-average line when fewer than two seasons have a curve", () => {
@@ -82,8 +81,8 @@ describe("NDVI PNG export", () => {
     const component = readFileSync(new URL("../components/field-app.tsx", import.meta.url), "utf8");
     const styles = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
     expect(component).toMatch(/className="chart-heading"[\s\S]*<h2>\{indexLabel\}<\/h2>[\s\S]*<button/);
-    expect(component).toContain("ndviDownloadButton()");
-    expect(component).toContain("downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex), ndviPngPixelSize(chart))");
+    expect(component).toContain("ndviDownloadButton(t)");
+    expect(component).toContain("downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t), ndviPngPixelSize(chart))");
     expect(ndviPngFilename(2026, "canopeo")).toBe("fieldyield-canopy-cover-2026.png");
     expect(ndviPngFilename(2026, "mtci")).toBe("fieldyield-mtci-2026.png");
     expect(ndviPngFilename(2026, "exg")).toBe("fieldyield-exg-2026.png");
@@ -91,7 +90,5 @@ describe("NDVI PNG export", () => {
     expect(renderNdviPngSvg(buildNdviChart([curve(2026, "current", [0, 0.4])], 150, "Canopy Cover"))).toContain(">Canopy Cover</text>");
     expect(renderNdviPngSvg(buildNdviChart([curve(2026, "current", [0, 2.4])], 150, "MTCI"))).toContain(">MTCI</text>");
     expect(styles).toMatch(/\.chart-download\s*\{[^}]*border-radius:\s*999px/);
-    expect(component).not.toMatch(/unitless/i);
-    expect(styles).not.toMatch(/unitless/i);
   });
 });

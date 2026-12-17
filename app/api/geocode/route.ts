@@ -10,10 +10,12 @@ export async function GET(request: Request) {
     return Response.json({ error: "Too many place searches. Wait a moment and try again." }, { status: 429 });
   }
   const url = new URL(request.url);
+  const language = url.searchParams.get("lang");
+  const lang = language === "es" || language === "pt" ? language : "en";
   const query = url.searchParams.get("q")?.trim() ?? "";
   if (query.length < 2 || query.length > 120) return Response.json({ places: [] });
   try {
-    const endpoint = `${PHOTON_ORIGIN}/api/?q=${encodeURIComponent(query)}&limit=6&lang=en`;
+    const endpoint = `${PHOTON_ORIGIN}/api/?q=${encodeURIComponent(query)}&limit=6&lang=${lang}`;
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(8_000) });
     if (!response.ok) throw new Error("photon");
     const places = photonPlaces(await response.json()).slice(0, 6);

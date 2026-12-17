@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FieldApp } from "@/components/field-app";
+import { messages, LANGUAGES } from "@/lib/i18n";
+import { sampleSeasons } from "@/lib/sample";
+import { estimateFromObservations } from "@/lib/yield";
+import { formatYield, YIELD_UNITS } from "@/lib/yield-units";
+import { downloadNdviPng } from "@/lib/ndvi-chart";
+
+vi.mock("@/components/map-view", () => ({
+  MapView: ({ onComplete }: { onComplete: (ring: number[][]) => void }) =>
+    createElement("button", { id: "draw", onClick: () => onComplete([[0,0],[1,0],[0,1],[0,0]]) }),
+}));
+vi.mock("@/lib/ndvi-chart", async (original) => ({
+  ...await original<typeof import("@/lib/ndvi-chart")>(),
+  downloadNdviPng: vi.fn(async () => {}),
+}));
+
+let root: Root;
+const get = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+const click = (selector: string) => act(() => get(selector).click());
+const historyInputs = () => Array.from(document.querySelectorAll<HTMLInputElement>(".yield-row input"));
+function fill(input: HTMLInputElement, value: string) {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+function select(unit: string) {
+  const control = document.querySelector("select")!;
+  act(() => {
+    control.value = unit;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(control.multiple).toBe(false);
+  expect(Array.from(control.selectedOptions, option => option.value)).toEqual([unit]);
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root.render(createElement(FieldApp)));
+  fill(document.querySelector<HTMLInputElement>('[placeholder="2020, 2022, 2024"]')!, "2025,2023,2021,2019");
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it("keeps the year labels above their inputs in one grid row", () => {
+  expect(historyInputs().map(el => el.parentElement?.textContent)).toEqual(["2023", "2021", "2019"]);
+  const css = readFileSync("app/globals.css", "utf8");
+  expect(css).toMatch(/\.yield-row\s*\{[^}]*display: grid;[^}]*grid-auto-flow: column;[^}]*grid-auto-columns: minmax\(.+?, 1fr\)/);
+  expect(css).toMatch(/\.field\s*\{[^}]*flex-direction: column/);
+});
+
+it("starts in English and switches labels, validation and map tools in place", () => {
+  expect(get('.search-pill [aria-pressed=true]').textContent).toBe("EN");
+  click(".primary");
+  for (const [n, lang] of LANGUAGES.entries()) {
+    click(`.languages button:nth-child(${n + 1})`);
+    const t = messages[lang];
+    expect(document.querySelectorAll(".languages [aria-pressed=true]")).toHaveLength(1);
+    expect(get(".languages [aria-pressed=true]").textContent).toBe(lang);
+    expect(document.documentElement.lang).toBe(t.locale);
+    expect(get(".search-pill input").getAttribute("placeholder")).toBe(t.search);
+    expect(get("h1").textContent).toBe(t.lint);
+    expect(get(".tool").dataset.tip).toBe(t.zoomIn);
+    expect(get(".choice button").textContent).toBe(t.canopy);
+    expect(get(".banner").textContent).toContain(["Draw", "dibuja", "desenhe"][n]);
+    expect(Array.from(document.querySelectorAll("option"), option => option.text)).toEqual(Object.values(t.units));
+  }
+});
+
+it("converts both presets, preserves edits through every unit, and sends canonical inputs once", async () => {
+  expect(document.querySelector("select")!.value).toBe("lbs/acre");
+  expect(historyInputs()[0].placeholder).toBe("618");
+  select("kg/ha");
+  expect(historyInputs()[0].placeholder).toBe("692.69");
+  click(".choice[aria-label='Harvested yield default'] button:last-child");
+  expect(historyInputs()[0].placeholder).toBe("1022.22");
+  fill(historyInputs()[0], "1120.85116");
+  select("@/ha");
+  expect(historyInputs()[0].value).toBe("74.72");
+  select("qq/ha");
+  expect(historyInputs()[0].value).toBe("11.21");
+  select("lbs/acre");
+  expect(historyInputs()[0].value).toBe("1000");
+  select("kg/ha");
+  expect(historyInputs()[0].value).toBe("1120.85116");
+  click("#draw");
+  const estimate = estimateFromObservations({
+    seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "driscoll_field",
+    harvestedYieldsLbsPerAcre: [{ year: 2023, lbsPerAcre: 1000 }],
+    seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
+  });
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
+    dataSource: "sample", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate,
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  await act(async () => get(".primary").click());
+  const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+  expect(sent.yields[0].lbsPerAcre).toBeCloseTo(1000, 10);
+  expect(sent.yields[1].lbsPerAcre).toBeNull();
+  expect(sent.yieldDefault).toBe("driscoll_field");
+  expect(sent.cloudPercent).toBe(25);
+  expect(get('input[type="range"]').getAttribute("max")).toBe("25");
+  expect(estimate.predictedLbsPerAcre).not.toBeNull();
+  for (const [n, lang] of LANGUAGES.entries()) {
+    click(`.languages button:nth-child(${n + 1})`);
+    const t = messages[lang];
+    for (const unit of YIELD_UNITS) {
+      select(unit);
+      const predicted = formatYield(estimate.predictedLbsPerAcre!, unit, t.locale);
+      expect(get(".stat-value").textContent).toBe(predicted);
+      expect(get(".chart title").textContent).toContain(predicted);
+      expect(get(".chart-download").textContent).toBe(t.download);
+      expect(get(".dense th:last-child").textContent).toContain(unit);
+      expect(get(".results-sheet").textContent).toContain(`${t.yield} (${unit}) =`);
+      click(".chart-download");
+      const svg = vi.mocked(downloadNdviPng).mock.lastCall![0];
+      for (const text of [predicted, t.axis, t.legend, t.predicted, formatYield(1000, unit, t.locale)]) {
+        expect(svg).toContain(text);
+      }
+    }
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
