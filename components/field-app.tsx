@@ -464,6 +464,7 @@ function Results({ payload }: { payload: YieldPayload }) {
       </div>
       {estimate.yieldComparison ? <YieldComparison comparison={estimate.yieldComparison} /> : null}
       <p className="help">{estimate.fitNote}</p>
+      {estimate.slopeNote ? <p className="help">{estimate.slopeNote}</p> : null}
       {estimate.equation ? <p className="help">{equationText(estimate.equation)}</p> : null}
       <h2>NDVI</h2>
       <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} />

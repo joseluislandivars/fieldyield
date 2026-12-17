@@ -62,7 +62,8 @@ export const DRISCOLL_FIELD_LINT_LBS_PER_ACRE: Readonly<Record<number, number>> 
 
 export const DRISCOLL_FIELD_MEAN_LBS_PER_ACRE = 1195;
 
-export const LINEAR_FIT_NOTE = "Linear fit (4+ earlier seasons needed for quadratic).";
+export const NEGATIVE_SLOPE_NOTE =
+  "Historical yields don't increase with this field's NDVI—enter actual field yields for a better fit.";
 
 export type YieldDefaultSet = "texas_nass" | "driscoll_field";
 
@@ -162,6 +163,8 @@ export type Estimate = {
   predictedLbsPerAcre: number | null;
   equation: YieldEquation | null;
   fitNote: string;
+  /** Set when the fitted line slopes down. The fit summary stays in fitNote. */
+  slopeNote: string | null;
   harvestedYields: HarvestedYield[];
   percent: number | null;
   percentThroughDay: number | null;
@@ -253,23 +256,6 @@ export function fitPolynomial(
   return { coefficients, r2 };
 }
 
-export function fitYieldQuadratic(
-  points: readonly { rAvg: number; lbsPerAcre: number }[],
-): YieldEquation | null {
-  if (points.length < 4) return null;
-  const fit = fitPolynomial(
-    points.map((point) => ({ x: point.rAvg, y: point.lbsPerAcre })),
-    2,
-  );
-  if (!fit) return null;
-  const c = fit.coefficients[0];
-  const b = fit.coefficients[1];
-  const a = fit.coefficients[2];
-  if (c == null || b == null || a == null) return null;
-  if (![a, b, c].every(Number.isFinite)) return null;
-  return { a, b, c, kind: "quadratic" };
-}
-
 export function fitYieldLinear(
   points: readonly { rAvg: number; lbsPerAcre: number }[],
 ): YieldEquation | null {
@@ -334,9 +320,10 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     return [{ rAvg: curve.rAvg, lbsPerAcre: yieldRow.lbsPerAcre, source: yieldRow.source }];
   });
   const currentRAvg = current?.ok ? current.rAvg : null;
-  const chosen = chooseYieldEquation(paired, currentRAvg);
+  const chosen = chooseYieldEquation(paired);
   const equation = chosen?.equation ?? null;
   const fitNote = chosen?.fitNote ?? "The yield equation could not be fit yet.";
+  const slopeNote = chosen?.slopeNote ?? null;
   const rawPrediction =
     equation == null || currentRAvg == null || !Number.isFinite(currentRAvg) ? null : lintYieldLbsPerAcre(currentRAvg, equation);
   const predictedLbsPerAcre = rawPrediction == null ? null : Math.max(0, rawPrediction);
@@ -358,6 +345,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     predictedLbsPerAcre,
     equation,
     fitNote,
+    slopeNote,
     harvestedYields,
     percent,
     percentThroughDay,
@@ -385,46 +373,15 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
 
 function chooseYieldEquation(
   paired: readonly { rAvg: number; lbsPerAcre: number; source: HarvestedYieldSource }[],
-  currentRAvg: number | null,
-): { equation: YieldEquation; fitNote: string } | null {
+): { equation: YieldEquation; fitNote: string; slopeNote: string | null } | null {
   if (paired.length < 2) return null;
   const linear = fitYieldLinear(paired);
-  if (paired.length < 4) {
-    if (!linear) return null;
-    return { equation: linear, fitNote: LINEAR_FIT_NOTE };
-  }
-  const quadratic = fitYieldQuadratic(paired);
-  const useLine = quadratic == null || quadraticFallsBelowZero(quadratic, paired, currentRAvg);
-  const equation = useLine ? linear : quadratic;
-  if (!equation) return null;
-  return { equation, fitNote: describeFit(paired) };
-}
-
-/** A quadratic that predicts below 0, or that crosses below 0 outside the historical R Avg range, is not used. */
-function quadraticFallsBelowZero(
-  equation: YieldEquation,
-  paired: readonly { rAvg: number }[],
-  currentRAvg: number | null,
-): boolean {
-  if (currentRAvg == null || !Number.isFinite(currentRAvg)) return false;
-  if (lintYieldLbsPerAcre(currentRAvg, equation) < 0) return true;
-  const lows = paired.map((point) => point.rAvg);
-  const lo = Math.min(...lows);
-  const hi = Math.max(...lows);
-  if (currentRAvg >= lo && currentRAvg <= hi) return false;
-  const edge = currentRAvg < lo ? lo : hi;
-  return quadraticMin(equation, edge, currentRAvg) < 0;
-}
-
-function quadraticMin(equation: YieldEquation, left: number, right: number): number {
-  const start = Math.min(left, right);
-  const end = Math.max(left, right);
-  let min = Math.min(lintYieldLbsPerAcre(start, equation), lintYieldLbsPerAcre(end, equation));
-  if (equation.a !== 0) {
-    const vertex = -equation.b / (2 * equation.a);
-    if (vertex > start && vertex < end) min = Math.min(min, lintYieldLbsPerAcre(vertex, equation));
-  }
-  return min;
+  if (!linear) return null;
+  return {
+    equation: linear,
+    fitNote: describeFit(paired),
+    slopeNote: linear.b < 0 ? NEGATIVE_SLOPE_NOTE : null,
+  };
 }
 
 function describeFit(paired: readonly { source: HarvestedYieldSource }[]): string {
