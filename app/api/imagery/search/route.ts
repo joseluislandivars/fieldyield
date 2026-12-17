@@ -1,3 +1,4 @@
+import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { searchImagery } from "@/lib/imagery";
 import { catalogById } from "@/lib/catalog";
 
@@ -26,8 +27,8 @@ export async function POST(request: Request) {
   if (east - west > 3 || north - south > 3) {
     return Response.json({ error: "Zoom in closer. Layers search the current map view, not a whole state." }, { status: 400 });
   }
-  const cloudPercent = Number(record.cloudPercent ?? 25);
-  const cloud = Number.isFinite(cloudPercent) ? Math.min(100, Math.max(0, cloudPercent)) : 25;
+  const cloudPercent = Number(record.cloudPercent ?? DEFAULT_CLOUD_PERCENT);
+  const cloud = Number.isFinite(cloudPercent) ? Math.min(100, Math.max(0, cloudPercent)) : DEFAULT_CLOUD_PERCENT;
   const result = await searchImagery(source, {
     west,
     south,

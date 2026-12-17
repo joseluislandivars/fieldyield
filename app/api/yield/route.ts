@@ -1,4 +1,5 @@
 import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
+import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
 import { sampleSeasons } from "@/lib/sample";
@@ -137,7 +138,7 @@ function parseBody(body: unknown) {
   if (!Number.isFinite(seasonDays) || seasonDays < 30 || seasonDays > 220) {
     throw new UserError("Season length must be between 30 and 220 days.");
   }
-  const cloudPercent = Number(record.cloudPercent ?? 25);
+  const cloudPercent = Number(record.cloudPercent ?? DEFAULT_CLOUD_PERCENT);
   if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > 100) {
     throw new UserError("Cloud cover must be between 0 and 100 percent.");
   }

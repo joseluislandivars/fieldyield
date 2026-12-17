@@ -8,6 +8,7 @@ import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
+  DEFAULT_CLOUD_PERCENT,
   formatAcres,
   formatLbsPerAcre,
   formatThroughDay,
@@ -48,7 +49,7 @@ export function FieldApp() {
   const [plantingDate, setPlantingDate] = useState("");
   const [seasonDays, setSeasonDays] = useState("150");
   const [includedYears, setIncludedYears] = useState("");
-  const [cloudPercent, setCloudPercent] = useState(25);
+  const [cloudPercent, setCloudPercent] = useState(DEFAULT_CLOUD_PERCENT);
   const [yields, setYields] = useState<Record<number, string>>({});
   const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("texas_nass");
   const [progress, setProgress] = useState(0);

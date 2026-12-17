@@ -1,3 +1,6 @@
+/** Default maximum tile cloud cover, in percent. */
+export const DEFAULT_CLOUD_PERCENT = 30;
+
 /** Every grower-facing number goes through one of these so the unit is part of the text. */
 
 export function formatLbsPerAcre(value: number): string {
