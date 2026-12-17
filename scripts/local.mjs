@@ -4,8 +4,7 @@ import { existsSync, readFileSync, writeFileSync, globSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
-const port = 3457;
-const url = "http://127.0.0.1:" + port;
+import { localPort } from "./port.mjs";
 const windows = process.platform === "win32";
 const check = process.argv.includes("--check");
 const next = "node_modules/next/dist/bin/next";
@@ -28,12 +27,15 @@ function fingerprint(patterns) {
 }
 
 async function start() {
-  // Reserve the port through setup to prevent two launches racing npm ci.
-  const probe = createServer().unref();
+  // Keep concurrent double-clicks from running two installs in the same folder.
+  const lock = createServer();
+  const key = createHash("sha256").update(process.cwd()).digest("hex").slice(0, 16);
+  const socket = windows ? "\\\\.\\pipe\\setup-" + key : "/tmp/setup-" + key + ".sock";
   await new Promise((resolve, reject) => {
-    probe.on("error", () => reject(new Error("Port " + port + " is busy. Close the previous session and try again.")));
-    probe.listen(port, "127.0.0.1", resolve);
+    lock.once("error", () => reject(new Error("This folder is already open. Check the other terminal window.")));
+    lock.listen(socket, () => { lock.unref(); resolve(); });
   });
+  process.once("exit", () => lock.close());
   const stamp = "node_modules/.installed-local";
   const dependencies = fingerprint(["package*.json", "scripts/copy-*.mjs"]);
   if (!existsSync(next) || !existsSync(stamp) || readFileSync(stamp, "utf8") !== dependencies) {
@@ -47,7 +49,8 @@ async function start() {
     npm("run", "build");
     writeFileSync(build, source);
   }
-  await new Promise(resolve => probe.close(resolve));
+  const port = await localPort();
+  const url = "http://127.0.0.1:" + port;
   const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(port)], { stdio: "inherit" });
   const stop = () => server.kill();
   process.once("SIGTERM", stop);
