@@ -52,4 +52,4 @@ jobs:
         run: Start.cmd --check
       - name: Test the extracted app on macOS
         if: runner.os == 'macOS'
-        run: ./Start.command --check
+        run: bash start.sh --check

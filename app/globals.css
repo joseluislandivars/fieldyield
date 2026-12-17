@@ -858,3 +858,13 @@ td.num {
   }
 
 }
+
+.map-root .maplibregl-ctrl-scale { min-height: 28px; display: flex; align-items: center; }
+
+.map-root .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  padding: 0;
+}
+.map-root .maplibregl-ctrl-attrib-button { width: 28px; height: 28px; top: 0; right: 0; }

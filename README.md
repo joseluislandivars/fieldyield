@@ -28,7 +28,16 @@ The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units
 
 ## Run locally
 
-[Download FieldYield for macOS or Windows](https://github.com/joseluislandivars/fieldyield/archive/refs/heads/main.zip) and extract the ZIP to a writable folder. Double-click **Start.command** on macOS or **Start.cmd** on Windows. Keep the terminal open while you work. Press **Ctrl+C** to stop.
+[Download FieldYield for macOS or Windows](https://github.com/joseluislandivars/fieldyield/archive/refs/heads/main.zip) and extract the ZIP to a writable folder.
+
+- **macOS** — Open Terminal and run the command below if you extracted the ZIP in Downloads. If you moved the folder, open Terminal there and run `bash start.sh`.
+- **Windows** — Double-click **Start.cmd** in the extracted folder.
+
+```sh
+cd "$HOME/Downloads/fieldyield-main" && bash start.sh
+```
+
+Keep the terminal open while you work. Press **Ctrl+C** to stop.
 
 The first launch needs internet access and can take several minutes. The launcher uses Node.js 24 if installed. Otherwise it downloads and verifies a copy in this folder. Reopen the same launcher to use the saved build.
 

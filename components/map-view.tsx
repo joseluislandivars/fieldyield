@@ -75,17 +75,14 @@ export function MapView({ lang, basemap, drawing, ring, flyToken, flyTo, fitToke
       zoomOut: () => map.zoomOut(),
       fitRing: (next) => fit(map, next),
     });
-    const collapseOnce = () => {
-      if (!collapseAttribution(map)) return;
-      map.off("idle", collapseOnce);
-      map.off("sourcedata", collapseOnce);
-    };
-    map.on("load", () => {
-      collapseOnce();
-      paint(map, draftRef.current, ringRef.current);
-    });
-    map.on("idle", collapseOnce);
-    map.on("sourcedata", collapseOnce);
+    // Set compact mode before style data arrives so MapLibre leaves the details closed.
+    const credits = map.getContainer().querySelector<HTMLDetailsElement>(".maplibregl-ctrl-attrib");
+    if (credits) {
+      credits.classList.add("maplibregl-compact");
+      credits.classList.remove("maplibregl-compact-show");
+      credits.open = false;
+    }
+    map.on("load", () => paint(map, draftRef.current, ringRef.current));
     map.on("click", (event: MapMouseEvent) => {
       if (!drawingRef.current) return;
       const point: LngLat = [event.lngLat.lng, event.lngLat.lat];
@@ -156,13 +153,6 @@ export function MapView({ lang, basemap, drawing, ring, flyToken, flyTo, fitToke
       <div ref={holder} className="map-root" />
     </div>
   );
-}
-
-function collapseAttribution(map: Map): boolean {
-  const attrib = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
-  if (!attrib?.classList.contains("maplibregl-compact")) return false;
-  attrib.classList.remove("maplibregl-compact-show");
-  return true;
 }
 
 function paint(map: Map | null, draft: LngLat[], ring: LngLat[] | null) {

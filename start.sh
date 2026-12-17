@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-trap 'if [ "$?" -ne 0 ]; then echo "Setup stopped. Check the message above, then reopen Start.command to retry."; read -r -p "Press Return to close." || true; fi' EXIT
+trap 'if [ "$?" -ne 0 ]; then echo "Setup stopped. Check the message above, then run bash start.sh to retry."; fi' EXIT
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-# Finder does not load shell version managers.
+# Support nvm when this shell has an older Node version.
 for bin in "${NVM_DIR:-$HOME/.nvm}"/versions/node/v24.*/bin; do
   if [ -x "$bin/node" ] && [ -x "$bin/npm" ]; then export PATH="$bin:$PATH"; fi
 done
