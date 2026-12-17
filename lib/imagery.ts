@@ -2,9 +2,6 @@ import maxarIndex from "@/data/maxar-events.json";
 import { catalogById } from "@/lib/catalog";
 import { bboxOf, type BBox, type LngLat } from "@/lib/geo";
 import {
-  EARTH_SEARCH_COLLECTION,
-  EARTH_SEARCH_SEARCH,
-  isCogHref,
   isMaxarHref,
   isOamTileRoot,
   isSafeItemId,
@@ -79,10 +76,8 @@ export async function searchImagery(source: string, view: View, cloudPercent: nu
 export async function imageryTileUpstream(source: string, item: string, z: number, x: number, y: number): Promise<string> {
   if (source !== "aerial" && !isSafeItemId(item)) throw new Error("bad item");
   if (source === "sentinel-2") {
-    const href = await sentinelVisual(item);
-    if (!href) throw new Error("no visual");
-    const params = new URLSearchParams({ url: href });
-    return `${TITILER_ORIGIN}/cog/tiles/WebMercatorQuad/${z}/${x}/${y}.png?${params.toString()}`;
+    // Use the same provider and item ID for the scene and its rendered RGB tile.
+    return `${PLANETARY_COMPUTER_ORIGIN}/api/data/v1/collections/${STAC[source].collection}/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x.png?assets=visual`;
   }
   if (source === "landsat") {
     const params = new URLSearchParams();
@@ -177,22 +172,11 @@ async function searchStac(
 }
 
 const STAC = {
-  "sentinel-2": { endpoint: EARTH_SEARCH_SEARCH, collection: "sentinel-2-c1-l2a" },
+  "sentinel-2": { endpoint: PLANETARY_COMPUTER_SEARCH, collection: "sentinel-2-l2a" },
   landsat: { endpoint: PLANETARY_COMPUTER_SEARCH, collection: "landsat-c2-l2" },
   naip: { endpoint: PLANETARY_COMPUTER_SEARCH, collection: "naip" },
   "sentinel-1": { endpoint: PLANETARY_COMPUTER_SEARCH, collection: "sentinel-1-rtc" },
 } as const;
-
-async function sentinelVisual(item: string): Promise<string | null> {
-  const response = await fetch(`${EARTH_SEARCH_COLLECTION}/${encodeURIComponent(item)}`, {
-    signal: AbortSignal.timeout(15_000),
-    headers: { accept: "application/geo+json" },
-  });
-  if (!response.ok) return null;
-  const feature = (await response.json()) as { assets?: { visual?: { href?: string } } };
-  const href = feature.assets?.visual?.href;
-  return href && isCogHref(href) ? href : null;
-}
 
 async function searchOam(catalog: NonNullable<ReturnType<typeof catalogById>>, view: View): Promise<ImagerySearch> {
   const url = new URL(OAM_API);

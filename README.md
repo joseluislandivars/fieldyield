@@ -39,7 +39,9 @@ The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units
 <details>
 <summary>Hosted API and database</summary>
 
-Yield and imagery requests require [signed viewer identities](lib/api-access.ts) on the hosted app. Public place searches share a guest quota of 40 requests per minute. Postgres enforces [rate limits](lib/api-limits.ts) across instances. The build applies [migrations](migrations/) when a database is configured. Set `FIELDYIELD_TEST_DATABASE_URL` to an isolated Postgres database to include the concurrency test.
+Anyone with the public link can search for places, estimate yield and access imagery without signing in. Guests share a rolling one-minute allowance of **8 yield estimates, 40 place searches, 20 imagery searches and 300 map tiles**. Each [verified viewer](lib/api-access.ts) has a separate allowance. The combined cap for each action is four times its allowance. If a limit is reached, wait briefly and try again.
+
+Postgres enforces [rate limits](lib/api-limits.ts) across instances. The build applies [migrations](migrations/) when a database is configured. Set `FIELDYIELD_TEST_DATABASE_URL` to an isolated Postgres database to include the concurrency test.
 
 </details>
 

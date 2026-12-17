@@ -173,19 +173,76 @@ it("uses the shared quota and a stable digest across guard instances", async () 
   expect(query.mock.calls[0]).toEqual(query.mock.calls[1]);
 });
 
-it("allows only same-origin guest place searches and shares one quota across addresses", async () => {
-  const guard = createApiGuard(createPreviewLimit());
-  const guest = { "sec-fetch-site": "same-origin" };
-  for (const route of ["yield", "imagery", "tile"] as const) {
-    expect((await guard(request(guest), route))?.status).toBe(401);
-  }
-  expect((await guard(request({}), "geocode"))?.status).toBe(401);
-  expect((await guard(request({ ...guest, "x-cursor-app-token": "unverified" }), "geocode"))?.status).toBe(401);
-  expect((await guard(request({ "sec-fetch-site": "cross-site" }), "geocode"))?.status).toBe(403);
-  expect((await guard(request({ ...guest, ...identity("invalid") }), "geocode"))?.status).toBe(401);
-  for (let i = 0; i < 40; i++) {
-    expect(await guard(request({ ...guest, "x-forwarded-for": "192.0.2." + i }), "geocode")).toBeNull();
-  }
-  expect((await guard(request(guest), "geocode"))?.status).toBe(429);
-  expect(await guard(request(identity(await sign())), "geocode")).toBeNull();
+describe("public browser access", () => {
+  const sameOrigin = { "sec-fetch-site": "same-origin" };
+  const guestRequest = (method: string, headers = {}) =>
+    new Request("https://field.example.test/", { method, headers: { ...sameOrigin, ...headers } });
+
+  it.each([
+    ["yield", "POST", 8], ["geocode", "GET", 40], ["imagery", "POST", 20], ["tile", "GET", 300],
+  ] as const)("admits guests on %s and enforces the rolling quota across visitors and instances", async (route, method, quota) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const shared = createPreviewLimit();
+    const guards = [createApiGuard(shared), createApiGuard(shared)];
+    for (let i = 0; i < quota; i++) {
+      const req = guestRequest(method, { "x-forwarded-for": String(i), cookie: "user=" + i });
+      expect(await guards[i % 2](req, route)).toBeNull();
+    }
+    vi.advanceTimersByTime(10_000);
+    const blocked = await guards[1](guestRequest(method), route);
+    expect(blocked?.status).toBe(429);
+    expect(blocked?.headers.get("retry-after")).toBe("50");
+    expect(await guards[0](guestRequest(method, identity(await sign())), route)).toBeNull();
+    vi.advanceTimersByTime(50_000);
+    expect(await guards[0](guestRequest(method), route)).toBeNull();
+  });
+
+  it.each([
+    ["yield", "POST"], ["geocode", "GET"], ["imagery", "POST"], ["tile", "GET"],
+  ] as const)("keeps %s restricted to same-origin guests and rejects invalid credentials", async (route, method) => {
+    const guard = createApiGuard(createPreviewLimit());
+    expect((await guard(guestRequest(method, { "sec-fetch-site": "cross-site" }), route))?.status).toBe(403);
+    expect((await guard(new Request("https://field.example.test/", { method }), route))?.status).toBe(401);
+    expect((await guard(guestRequest(method === "POST" ? "GET" : "POST"), route))?.status).toBe(401);
+    expect((await guard(guestRequest(method, { "x-cursor-app-token": "unverified" }), route))?.status).toBe(401);
+    expect((await guard(guestRequest(method, identity("invalid")), route))?.status).toBe(401);
+    expect((await guard(guestRequest(method, identity(await sign({ kind: "key" }))), route))?.status).toBe(403);
+    expect((await createApiGuard()(guestRequest(method), route))?.status).toBe(503);
+  });
+
+  it("admits signed-out estimates, imagery searches and tiles through the hosted limiter", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://localhost/test");
+    const db = vi.spyOn(Pool.prototype, "query").mockImplementation(async () => ({ rows: [{ delay: 0 }] }));
+    const post = (path: string, data: unknown) => new Request("https://field.example.test/api/" + path, {
+      headers: { ...sameOrigin, "content-type": "application/json" }, method: "POST", body: JSON.stringify(data),
+    });
+    const estimate = await yieldPost(post("yield", {
+      plantingDate: "2024-04-10", includedYears: "2024",
+      polygon: { type: "Polygon", coordinates: [[[-97, 27], [-97.01, 27], [-97, 27.01], [-97, 27]]] },
+    }));
+    expect(estimate.status).toBe(200);
+    expect((await estimate.json()).vegetationIndex).toBe("canopeo");
+
+    const scene = "example-sentinel";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ features: [{ id: scene }] }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2]), { headers: { "content-type": "image/png" } })));
+    const search = await searchPost(post("imagery/search", { source: "sentinel-2", west: -98, south: 27, east: -97, north: 28 }));
+    expect(search.status).toBe(200);
+    expect(fetch).toHaveBeenCalledWith("https://planetarycomputer.microsoft.com/api/stac/v1/search",
+      expect.objectContaining({ body: expect.stringContaining('"collections":["sentinel-2-l2a"]') }));
+    const { tileTemplate } = (await search.json()).scenes[0];
+    const tileUrl = tileTemplate.replace("{z}/{x}/{y}", "1/0/0");
+    const image = await tile(new Request("https://field.example.test" + tileUrl, { headers: sameOrigin }),
+      { params: Promise.resolve({ z: "1", x: "0", y: "0" }) });
+    expect(fetch).toHaveBeenLastCalledWith(
+      `https://planetarycomputer.microsoft.com/api/data/v1/collections/sentinel-2-l2a/items/${scene}/tiles/WebMercatorQuad/1/0/0@1x.png?assets=visual`,
+      expect.anything(),
+    );
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(db.mock.calls.map(call => call[1])).toEqual([
+      ["yield", expect.any(Buffer), 8], ["imagery", expect.any(Buffer), 20], ["tile", expect.any(Buffer), 300],
+    ]);
+  });
 });

@@ -5,8 +5,8 @@ import { DEFAULT_YIELD_UNIT, MAX_YIELD, type YieldUnit, yieldNumber } from "./yi
 // also change language when the user switches during a request.
 const notices: Record<string, [string, string]> = {
   "Service temporarily unavailable. Please try again.": ["Servicio temporalmente no disponible. Inténtalo de nuevo.", "Serviço temporariamente indisponível. Tente novamente."],
-  "Sign in to FieldYield and try again.": ["Inicia sesión en FieldYield e inténtalo de nuevo.", "Entre no FieldYield e tente novamente."],
-  "Open FieldYield with your signed-in account.": ["Abre FieldYield con tu cuenta de usuario.", "Abra o FieldYield com sua conta de usuário."],
+  "Refresh FieldYield and try again.": ["Recarga FieldYield e inténtalo de nuevo.", "Recarregue o FieldYield e tente novamente."],
+  "Open FieldYield directly in your browser.": ["Abre FieldYield directamente en tu navegador.", "Abra o FieldYield diretamente no navegador."],
   "Cloud cover must be between 0% and 100%.": ["La cobertura nubosa debe estar entre el 0% y el 100%.", "A cobertura de nuvens deve estar entre 0% e 100%."],
   "The estimate could not be completed.": ["No se pudo completar la estimación.", "Não foi possível concluir a estimativa."],
   "The file could not be used.": ["No se pudo usar el archivo.", "Não foi possível usar o arquivo."],

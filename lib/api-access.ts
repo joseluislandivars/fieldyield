@@ -2,10 +2,10 @@ import { createPreviewLimit, sharedLimit } from "./api-limits";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const policies = {
-  yield: { limit: 8, error: "Too many estimates. Wait a moment and try again." },
-  geocode: { limit: 40, error: "Too many place searches. Wait a moment and try again." },
-  imagery: { limit: 20, error: "Too many imagery searches. Wait a moment and try again." },
-  tile: { limit: 300, error: "Too many map tiles requested. Wait a moment and try again." },
+  yield: { method: "POST", limit: 8, error: "Too many estimates. Wait a moment and try again." },
+  geocode: { method: "GET", limit: 40, error: "Too many place searches. Wait a moment and try again." },
+  imagery: { method: "POST", limit: 20, error: "Too many imagery searches. Wait a moment and try again." },
+  tile: { method: "GET", limit: 300, error: "Too many map tiles requested. Wait a moment and try again." },
 } as const;
 type Route = keyof typeof policies;
 const localViewer = Symbol("preview");
@@ -17,12 +17,12 @@ function denied(status: number, error: string, headers: Record<string, string> =
   });
 }
 
-const unauthorized = () => denied(401, "Sign in to FieldYield and try again.");
+const unauthorized = () => denied(401, "Refresh FieldYield and try again.");
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined;
 let keyIssuer: string | undefined;
 
-// The proxy authenticates visitors. Only its signed assertion identifies a caller.
+// Only a verified proxy assertion earns an individual quota.
 // Never derive the issuer, key URL or expected audience from request data.
 async function caller(request: Request, route: Route): Promise<string | typeof localViewer | Response> {
   const issuer = process.env.CURSOR_APP_IDENTITY_ISSUER;
@@ -39,11 +39,12 @@ async function caller(request: Request, route: Route): Promise<string | typeof l
       return localViewer;
     }
   }
-  // Only the public place lookup accepts unsigned browser requests. All guests
-  // share one hosted quota, independent of cookies and forwarded IP headers.
-  if (route === "geocode" && token === null && !request.headers.has("x-cursor-app-token") &&
-      request.headers.get("sec-fetch-site") === "same-origin" && request.method === "GET") {
-    return "guest:geocode";
+  // Public browser requests share a quota per route across all instances.
+  // A cookie or forwarded address must never create a new allowance. Invalid
+  // credentials must still fail verification rather than become guest requests.
+  if (token === null && !request.headers.has("x-cursor-app-token") &&
+      request.method === policies[route].method && request.headers.get("sec-fetch-site") === "same-origin") {
+    return "guest:" + route;
   }
   if (!token || !issuer || !audience || token.length > 16_384) return unauthorized();
 
@@ -65,7 +66,7 @@ async function caller(request: Request, route: Route): Promise<string | typeof l
     if (v2 === null && (payload.ver === 2 || payload.kind != null && payload.kind !== "person")) {
       return unauthorized();
     }
-    if (payload.kind === "key") return denied(403, "Open FieldYield with your signed-in account.");
+    if (payload.kind === "key") return denied(403, "Open FieldYield directly in your browser.");
     return payload.sub;
   } catch {
     return unauthorized();
@@ -77,7 +78,7 @@ export function createApiGuard(limitHosted = sharedLimit) {
   return async (request: Request, route: Route): Promise<Response | null> => {
     const site = request.headers.get("sec-fetch-site");
     if (site && site !== "same-origin" && site !== "none") {
-      return denied(403, "Open FieldYield with your signed-in account.");
+      return denied(403, "Open FieldYield directly in your browser.");
     }
     const subject = await caller(request, route);
     if (subject instanceof Response) return subject;
