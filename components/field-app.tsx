@@ -569,25 +569,82 @@ function formatCoefficient(value: number): string {
 }
 
 function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays: number }) {
-  const width = 360;
-  const height = 180;
-  const pad = 28;
+  const width = 420;
+  const height = 252;
+  const left = 58;
+  const right = 16;
+  const top = 18;
+  const bottom = 46;
+  const plotRight = width - right;
+  const plotBottom = height - bottom;
+  const spanDays = Math.max(seasonDays, 1);
   const values = curves.flatMap((curve) => curve.grid.map((point) => point.ndvi)).filter((value): value is number => value != null);
-  const min = Math.min(0, ...values, 0);
-  const max = Math.max(1, ...values, 0.2);
-  const xOf = (day: number) => pad + (day / Math.max(seasonDays, 1)) * (width - pad - 8);
-  const yOf = (ndvi: number) => height - pad - ((ndvi - min) / (max - min)) * (height - pad - 8);
+  const yMin = Math.min(0, ...values, 0);
+  const yMax = Math.max(1, ...values, 0.2);
+  const ySpan = yMax - yMin || 1;
+  const xOf = (day: number) => left + (day / spanDays) * (plotRight - left);
+  const yOf = (ndvi: number) => plotBottom - ((ndvi - yMin) / ySpan) * (plotBottom - top);
+  const xTicks = dayTicks(spanDays);
+  const yTicks = decimalTicks(yMin, yMax, ySpan <= 0.6 ? 0.1 : 0.2);
+  const plotted = curves.flatMap((curve, index) => {
+    const points = curve.grid.filter((point) => point.ndvi != null).map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`).join(" ");
+    if (!points) return [];
+    return [{ curve, color: COLORS[index % COLORS.length] ?? "#0071e3", points, bold: curve.kind === "current" }];
+  });
   return (
-    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI, unitless, against days after planting">
-      <text x={pad} y={14} fontSize="11" fill="#6e6e73">NDVI (unitless)</text>
-      <text x={width - 120} y={height - 6} fontSize="11" fill="#6e6e73">Days after planting</text>
-      {curves.map((curve, index) => {
-        const points = curve.grid.filter((point) => point.ndvi != null).map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`).join(" ");
-        if (!points) return null;
-        return <polyline key={curve.year} fill="none" stroke={COLORS[index % COLORS.length]} strokeWidth={curve.kind === "current" ? 2.5 : 1.4} points={points} />;
-      })}
-    </svg>
+    <figure className="chart-block">
+      <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI, unitless, against days after planting">
+        {yTicks.map((tick) => (
+          <line key={`grid-${tick}`} x1={left} x2={plotRight} y1={yOf(tick)} y2={yOf(tick)} stroke="#e6e6ea" strokeWidth={1} />
+        ))}
+        <line x1={left} y1={top} x2={left} y2={plotBottom} stroke="#1d1d1f" strokeWidth={1} />
+        <line x1={left} y1={plotBottom} x2={plotRight} y2={plotBottom} stroke="#1d1d1f" strokeWidth={1} />
+        {yTicks.map((tick) => (
+          <g key={`y-${tick}`}>
+            <line x1={left - 5} x2={left} y1={yOf(tick)} y2={yOf(tick)} stroke="#1d1d1f" strokeWidth={1} />
+            <text x={left - 8} y={yOf(tick)} textAnchor="end" dominantBaseline="middle" fontSize="11" fill="#6e6e73">{tick.toFixed(1)}</text>
+          </g>
+        ))}
+        {xTicks.map((tick) => (
+          <g key={`x-${tick}`}>
+            <line x1={xOf(tick)} x2={xOf(tick)} y1={plotBottom} y2={plotBottom + 5} stroke="#1d1d1f" strokeWidth={1} />
+            <text x={xOf(tick)} y={plotBottom + 18} textAnchor="middle" fontSize="11" fill="#6e6e73">{tick}</text>
+          </g>
+        ))}
+        <text x={16} y={top + (plotBottom - top) / 2} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 16 ${top + (plotBottom - top) / 2})`}>NDVI (unitless)</text>
+        <text x={left + (plotRight - left) / 2} y={height - 8} textAnchor="middle" fontSize="11" fill="#6e6e73">Days after planting</text>
+        {plotted.map((series) => (
+          <polyline key={series.curve.year} fill="none" stroke={series.color} strokeWidth={series.bold ? 2.5 : 1.4} strokeLinejoin="round" strokeLinecap="round" points={series.points} />
+        ))}
+      </svg>
+      <ul className="chart-legend">
+        {plotted.map((series) => (
+          <li key={series.curve.year} className={series.bold ? "is-current" : undefined}>
+            <svg width="22" height="10" aria-hidden="true">
+              <line x1="1" y1="5" x2="21" y2="5" stroke={series.color} strokeWidth={series.bold ? 2.5 : 1.4} strokeLinecap="round" />
+            </svg>
+            <span>{series.curve.year}</span>
+          </li>
+        ))}
+      </ul>
+    </figure>
   );
+}
+
+function dayTicks(seasonDays: number): number[] {
+  const end = Math.max(Math.round(seasonDays), 1);
+  const step = end <= 70 ? 10 : end <= 140 ? 20 : 30;
+  const ticks: number[] = [];
+  for (let day = 0; day <= end; day += step) ticks.push(day);
+  if (ticks[ticks.length - 1] !== end) ticks.push(end);
+  return ticks;
+}
+
+function decimalTicks(min: number, max: number, step: number): number[] {
+  const start = Math.round(Math.floor((min + 1e-9) / step) * step * 10) / 10;
+  const end = Math.round(Math.ceil((max - 1e-9) / step) * step * 10) / 10;
+  const count = Math.max(0, Math.round((end - start) / step));
+  return Array.from({ length: count + 1 }, (_, index) => Math.round((start + index * step) * 10) / 10);
 }
 
 function defaultPlanting(): string {
