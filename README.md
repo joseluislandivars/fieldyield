@@ -52,3 +52,7 @@ Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share
 Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basemaps come from Esri, EOX Sentinel-2 cloudless, and OpenFreeMap.
 
 FieldYield is not affiliated with or endorsed by Texas A&M AgriLife Research.
+
+## How to cite
+
+Landivar Scott, Jose Luis. FieldYield. 2026.
