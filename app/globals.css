@@ -423,10 +423,31 @@ h2 {
   letter-spacing: -0.02em;
 }
 
+.table-scroll {
+  overflow-x: auto;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+}
+
+table.dense {
+  font-variant-numeric: tabular-nums;
+}
+
+table.dense th,
+table.dense td {
+  white-space: nowrap;
+}
+
+.current-mark {
+  margin-left: 6px;
+  color: #6e6e73;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 th,
@@ -440,6 +461,12 @@ td {
 th:first-child,
 td:first-child {
   text-align: left;
+}
+
+th.num,
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (min-width: 768px) {

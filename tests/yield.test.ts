@@ -209,8 +209,9 @@ describe("units", () => {
     expect(formatDays(1)).toBe("1 day");
     expect(formatDays(35)).toBe("35 days");
     expect(formatCloudPercent(25)).toBe("25 percent");
-    expect(formatNdvi(0.4813)).toContain("unitless");
-    expect(formatFitR2(0.966)).toContain("unitless");
+    expect(formatNdvi(0.4813)).toBe("0.481");
+    expect(formatFitR2(0.966)).toBe("0.966");
+    expect(formatNdvi(0.4813)).not.toMatch(/unitless/i);
     expect(formatClearDates(13)).toBe("13 clear dates");
     expect(formatAcres(120.4)).toContain("acres");
     expect(formatVersusFieldAverage(12)).toBe("12% above the field average");

@@ -30,7 +30,7 @@ Other included years get a planting date from Sentinel-2 MSAVI2. The result labe
 
 - **Predicted lint yield**, in lbs/acre.
 - **Percent above or below the field average**, including mid-season, through the latest day that has satellite data. This still appears when past yields are blank. It uses modeled NDVI only.
-- **Season average NDVI**, a unitless index. This is calculated. You do not type it.
+- **Season average NDVI**. This is calculated. You do not type it.
 - The curve and the 5-day series for each season, with units on every value.
 
 If the satellite service fails, the page says the numbers are **sample data**.
@@ -39,11 +39,11 @@ If the satellite service fails, the page says the numbers are **sample data**.
 
 For the drawn field, FieldYield reads Sentinel-2 Level-2A. When the read-only Copernicus Data Space S3 keys are set on the server, it lists scenes from the Copernicus catalog and reads the red and near-infrared pixels from that archive. Processing baseline 04.00 and newer applies the −0.1 reflectance offset once. Until both keys are set, it keeps using Element 84 Earth Search: Collection 1, and the older public COGs when Collection 1 has no clear date, without applying −0.1 a second time.
 
-NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
+NDVI is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
 
 That is done for this season, from the planting date you enter, and for the earlier years you list. Each other year first gets its own planting date: Sentinel-2 scenes from day-of-year 40 through 175, without the yield cloud limit, keeping the newest processing baseline when a date was reprocessed. The field is pulled in 18 meters. Pixels must be vegetation or bare soil, at least 70 percent of the buffered field, and the field median MSAVI2 has to rise 0.05 after the spring minimum. The planting date is that crossing minus 40 days. Left blank, the years are the current season and the **five earlier seasons**.
 
-Each season with at least **6 clear dates** gets a 5th-degree curve: intercept + day + day² + day³ + day⁴ + day⁵, with day in days after planting. The page shows the fit R² (unitless) and the clear-date count. A season with fewer than 6 clear dates is named and left out. A 5th-degree curve is not invented for it.
+Each season with at least **6 clear dates** gets a 5th-degree curve: intercept + day + day² + day³ + day⁴ + day⁵, with day in days after planting. The page shows the fit R² and the clear-date count. A season with fewer than 6 clear dates is named and left out. A 5th-degree curve is not invented for it.
 
 The curve is then read every **5 days** from day 0 through the season length (150 days unless you change it).
 

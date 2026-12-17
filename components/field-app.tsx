@@ -5,18 +5,15 @@ import { useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
 import { CATALOGS } from "@/lib/catalog";
-import { effectivePlantingDate, isIsoDate, parseIncludedYears, pastYieldYears, type PlantingSource, type YearPlanting } from "@/lib/dates";
+import { effectivePlantingDate, isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { ringAcres, interpretQuery, UserError, type LngLat } from "@/lib/geo";
 import {
   formatAcres,
-  formatClearDates,
   formatCloudPercent,
   formatDays,
-  formatFitR2,
   formatLbsPerAcre,
   formatNdvi,
-  formatRatio,
   formatThroughDay,
   formatVersusFieldAverage,
 } from "@/lib/format";
@@ -385,7 +382,7 @@ export function FieldApp() {
           Cloud cover limit ({formatCloudPercent(cloudPercent)})
           <input type="range" min={0} max={100} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
         </label>
-        <p className="help">Yield dates cloudier than this percent are dropped. Planting-date estimates use a wider scene list, then keep vegetation and bare-soil pixels. NDVI is a unitless index.</p>
+        <p className="help">Yield dates cloudier than this percent are dropped. Planting-date estimates use a wider scene list, then keep vegetation and bare-soil pixels.</p>
         <h2>Past harvested yields, optional</h2>
         <p className="help">Leave these blank if you do not know the harvest. The percent above or below the field average still shows, using only the years that are included. You never type the season average NDVI.</p>
         {years.map((year) => (
@@ -470,38 +467,28 @@ function Results({ payload }: { payload: YieldPayload }) {
       {payload.fetchNotes.map((note) => <p key={note} className="note">{note}</p>)}
       <h2>Modeled NDVI by season</h2>
       <CurveChart curves={estimate.curves} seasonDays={payload.seasonDays} />
-      <ul>
-        {estimate.curves.map((curve) => (
-          <li key={curve.year}>
-            <SeasonLine
-              curve={curve}
-              planting={payload.plantingDates.find((planting) => planting.year === curve.year)}
-              span={payload.seasonSpans.find((span) => span.year === curve.year)}
-            />
-          </li>
-        ))}
-      </ul>
+      <SeasonTable curves={estimate.curves} plantings={payload.plantingDates} spans={payload.seasonSpans} />
       <h2>5-day comparison</h2>
-      <div style={{ overflowX: "auto" }}>
-        <table>
-          <caption className="note">Each step is 5 days after planting. NDVI is unitless. The percent column is this season versus the earlier-season average.</caption>
+      <div className="table-scroll">
+        <table className="dense">
+          <caption className="note">Each step is 5 days after planting. Δ is this year minus the earlier-year mean. % diff is that gap as a percent. — is outside the percent.</caption>
           <thead>
             <tr>
-              <th>Days after planting</th>
-              <th>This season NDVI (unitless)</th>
-              <th>Earlier-season average NDVI (unitless)</th>
-              <th>Ratio (unitless)</th>
-              <th>Versus field average</th>
+              <th className="num">DAP</th>
+              <th className="num">This yr</th>
+              <th className="num">Mean</th>
+              <th className="num">Δ</th>
+              <th className="num">% diff</th>
             </tr>
           </thead>
           <tbody>
             {estimate.series.map((point) => (
               <tr key={point.day}>
-                <td>{formatDays(point.day)}{point.includedInPercent ? "" : " (not in the percent)"}</td>
-                <td>{point.currentNdvi == null ? "—" : formatNdvi(point.currentNdvi)}</td>
-                <td>{point.earlierMeanNdvi == null ? "—" : formatNdvi(point.earlierMeanNdvi)}</td>
-                <td>{point.ratio == null ? "—" : formatRatio(point.ratio)}</td>
-                <td>{point.ratio == null ? "—" : formatVersusFieldAverage((point.ratio - 1) * 100)}</td>
+                <td className="num">{point.day}</td>
+                <td className="num">{ndviDigits(point.currentNdvi)}</td>
+                <td className="num">{ndviDigits(point.earlierMeanNdvi)}</td>
+                <td className="num">{deltaDigits(point.currentNdvi, point.earlierMeanNdvi)}</td>
+                <td className="num">{percentDiff(point.ratio, point.includedInPercent)}</td>
               </tr>
             ))}
           </tbody>
@@ -511,29 +498,90 @@ function Results({ payload }: { payload: YieldPayload }) {
   );
 }
 
-function SeasonLine({
-  curve,
-  planting,
-  span,
+function SeasonTable({
+  curves,
+  plantings,
+  spans,
 }: {
-  curve: SeasonCurve;
-  planting?: YearPlanting;
-  span?: { start: string; end: string };
+  curves: SeasonCurve[];
+  plantings: YearPlanting[];
+  spans: { year: number; start: string; end: string }[];
 }) {
-  const plantingText = planting ? ` Planting date ${planting.date} (${plantingSourceLabel(planting.source)}).` : "";
-  const spanText = span ? ` Season ${span.start} through ${span.end}.` : "";
-  if (!curve.ok || curve.rAvg == null || curve.r2 == null) return <span>{curve.reason}{plantingText}{spanText}</span>;
   return (
-    <span>
-      {curve.year} {curve.kind === "current" ? "(this season)" : "(earlier season)"}: {formatClearDates(curve.clearDates)}, fit {formatFitR2(curve.r2)}, season average NDVI {formatNdvi(curve.rAvg)}.{plantingText}{spanText}
-    </span>
+    <div className="table-scroll">
+      <table className="dense">
+        <thead>
+          <tr>
+            <th>Year</th>
+            <th>Planting</th>
+            <th>Season</th>
+            <th className="num">Clear</th>
+            <th className="num">Fit</th>
+            <th className="num">Avg NDVI</th>
+          </tr>
+        </thead>
+        <tbody>
+          {curves.map((curve) => {
+            const planting = plantings.find((row) => row.year === curve.year);
+            const span = spans.find((row) => row.year === curve.year);
+            return (
+              <tr key={curve.year} title={curve.reason ?? undefined}>
+                <td>
+                  {curve.year}
+                  {curve.kind === "current" ? <span className="current-mark">Current</span> : null}
+                </td>
+                <td>{plantingCell(planting)}</td>
+                <td>{span ? seasonRange(span.start, span.end) : "—"}</td>
+                <td className="num">{curve.clearDates}</td>
+                <td className="num">{curve.ok && curve.r2 != null ? curve.r2.toFixed(2) : "—"}</td>
+                <td className="num">{curve.ok && curve.rAvg != null ? curve.rAvg.toFixed(3) : "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function plantingSourceLabel(source: PlantingSource): string {
-  if (source === "entered") return "Entered";
-  if (source === "estimated") return "Estimated (MSAVI2)";
-  return "Fallback";
+function plantingCell(planting: YearPlanting | undefined): string {
+  if (!planting) return "—";
+  if (planting.source === "estimated") return `${planting.date} (MSAVI2)`;
+  if (planting.source === "fallback") return `${planting.date} (Fallback)`;
+  return `${planting.date} (Entered)`;
+}
+
+function seasonRange(start: string, end: string): string {
+  if (start.slice(0, 4) === end.slice(0, 4)) return `${shortDate(start)} – ${shortDate(end)}`;
+  return `${shortDate(start)} – ${shortDate(end)} ${end.slice(0, 4)}`;
+}
+
+function shortDate(iso: string): string {
+  const month = Number(iso.slice(5, 7));
+  const day = Number(iso.slice(8, 10));
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${names[month - 1] ?? ""} ${day}`;
+}
+
+function ndviDigits(value: number | null): string {
+  return value == null ? "—" : value.toFixed(3);
+}
+
+function deltaDigits(current: number | null, mean: number | null): string {
+  if (current == null || mean == null) return "—";
+  const delta = current - mean;
+  const text = Math.abs(delta).toFixed(3);
+  if (Math.abs(delta) < 0.0005) return "0.000";
+  return delta > 0 ? `+${text}` : `−${text}`;
+}
+
+function percentDiff(ratio: number | null, included: boolean): string {
+  if (ratio == null || !included) return "—";
+  const percent = (ratio - 1) * 100;
+  if (Math.abs(percent) < 0.05) return "0%";
+  const digits = Math.abs(percent) >= 10 ? 0 : 1;
+  const text = Math.abs(percent).toFixed(digits);
+  return percent > 0 ? `+${text}%` : `−${text}%`;
 }
 
 function YieldComparison({
@@ -560,7 +608,7 @@ function YieldComparison({
 function equationText(estimate: Estimate): string {
   const { a, b, c, source } = estimate.equation;
   const name = source === "refit" ? "Refit from the harvested yields you entered" : "Dr. Landivar's comparison equation";
-  return `${name}: predicted lint yield (lbs/acre) = ${formatCoefficient(a)} × (season average NDVI)² + ${formatCoefficient(b)} × (season average NDVI) + ${formatCoefficient(c)}. Season average NDVI is unitless. The workbook does not store a more precise equation than the rounded video coefficients.`;
+  return `${name}: predicted lint yield (lbs/acre) = ${formatCoefficient(a)} × (season average NDVI)² + ${formatCoefficient(b)} × (season average NDVI) + ${formatCoefficient(c)}. The workbook does not store a more precise equation than the rounded video coefficients.`;
 }
 
 function formatCoefficient(value: number): string {
@@ -596,7 +644,7 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
     .join(" ");
   return (
     <figure className="chart-block">
-      <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI, unitless, against days after planting">
+      <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI against days after planting">
         {yTicks.map((tick) => (
           <line key={`grid-${tick}`} x1={left} x2={plotRight} y1={yOf(tick)} y2={yOf(tick)} stroke="#e6e6ea" strokeWidth={1} />
         ))}
@@ -614,7 +662,7 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
             <text x={xOf(tick)} y={plotBottom + 18} textAnchor="middle" fontSize="11" fill="#6e6e73">{tick}</text>
           </g>
         ))}
-        <text x={16} y={top + (plotBottom - top) / 2} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 16 ${top + (plotBottom - top) / 2})`}>NDVI (unitless)</text>
+        <text x={16} y={top + (plotBottom - top) / 2} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 16 ${top + (plotBottom - top) / 2})`}>NDVI</text>
         <text x={left + (plotRight - left) / 2} y={height - 8} textAnchor="middle" fontSize="11" fill="#6e6e73">Days after planting</text>
         {plotted.map((series) => (
           <polyline key={series.curve.year} fill="none" stroke={series.color} strokeWidth={series.bold ? 2.5 : 1.4} strokeLinejoin="round" strokeLinecap="round" points={series.points} />

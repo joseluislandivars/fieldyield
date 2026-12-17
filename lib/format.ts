@@ -15,19 +15,19 @@ export function formatCloudPercent(value: number): string {
 }
 
 export function formatNdvi(value: number): string {
-  return `${trimNumber(value, 3)} unitless`;
+  return trimNumber(value, 3);
 }
 
 export function formatUnitless(value: number, digits = 3): string {
-  return `${trimNumber(value, digits)} unitless`;
+  return trimNumber(value, digits);
 }
 
 export function formatRatio(value: number): string {
-  return `${trimNumber(value, 3)} unitless`;
+  return trimNumber(value, 3);
 }
 
 export function formatFitR2(value: number): string {
-  return `${trimNumber(value, 3)} unitless`;
+  return trimNumber(value, 3);
 }
 
 export function formatClearDates(value: number): string {
