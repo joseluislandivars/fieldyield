@@ -482,6 +482,9 @@ export function FieldApp() {
             <div className="stat-value">— <span className="stat-unit">{unit}</span></div>
           </div>
         )}
+        <footer className="help">
+          {t.developer} <strong>Jose Luis Landivar Scott</strong>. {t.disclaimer}
+        </footer>
       </section>
       </div>
     </main>

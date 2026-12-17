@@ -28,6 +28,8 @@ The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units
 
 ## Run locally
 
+Install [Node.js 24](https://nodejs.org/), [download FieldYield](https://github.com/joseluislandivars/fieldyield/archive/refs/heads/main.zip), and unzip the project. Open a terminal in the project folder.
+
 ```sh
 npm ci
 npm test
@@ -45,13 +47,13 @@ Hosted API routes verify [signed viewer identities](lib/api-access.ts) and share
 
 ## Credits
 
+Developed by **Jose Luis Landivar Scott**. FieldYield is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.
+
 - **Dr. Juan A. Landivar** developed the yield estimation method.
 - **Dr. Pankaj Pal** contributed to FieldYield.
 - The map follows [Nadir](https://github.com/joseluislandivars/nadir) by Jose Luis Landivar Scott.
 
 Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basemaps come from Esri, EOX Sentinel-2 cloudless, and OpenFreeMap.
-
-FieldYield is not affiliated with or endorsed by Texas A&M AgriLife Research.
 
 ## How to cite
 

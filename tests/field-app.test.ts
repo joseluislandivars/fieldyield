@@ -71,6 +71,8 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(document.documentElement.lang).toBe(t.locale);
     expect(get(".search-pill input").getAttribute("placeholder")).toBe(t.search);
     expect(get("h1").textContent).toBe(t.lint);
+    expect(get("footer strong").textContent).toBe("Jose Luis Landivar Scott");
+    expect(get("footer").textContent).toContain(t.disclaimer);
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(".choice button").textContent).toBe(t.canopy);
     expect(get(".banner").textContent).toContain(["Draw", "dibuja", "desenhe"][n]);
