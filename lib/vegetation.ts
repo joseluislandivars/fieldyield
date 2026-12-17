@@ -1,4 +1,4 @@
-/** Vegetation indexes from Sentinel-2 surface reflectance. NDVI is the default. */
+/** Vegetation indexes from Sentinel-2 surface reflectance. Canopy Cover is the default. */
 
 export const VEGETATION_INDEXES = ["canopeo", "exg", "gndvi", "ndvi", "mtci"] as const;
 
@@ -6,7 +6,7 @@ export type VegetationIndex = (typeof VEGETATION_INDEXES)[number];
 
 export type VegetationBand = "blue" | "green" | "red" | "nir" | "rededge1" | "rededge2";
 
-export const DEFAULT_VEGETATION_INDEX: VegetationIndex = "ndvi";
+export const DEFAULT_VEGETATION_INDEX: VegetationIndex = "canopeo";
 
 export const VEGETATION_INDEX_LABELS: Record<VegetationIndex, string> = {
   canopeo: "Canopy Cover",

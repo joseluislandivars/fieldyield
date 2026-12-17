@@ -1,11 +1,10 @@
-import { messages, type Labels } from "./i18n";
+import { indexName, messages, type Labels } from "./i18n";
 import { formatYield, type YieldUnit } from "./yield-units";
 import { ndviChartTicks, type Estimate, type SeasonCurve } from "@/lib/yield";
 import { DEFAULT_VEGETATION_INDEX, vegetationPngSlug, type VegetationIndex } from "@/lib/vegetation";
 
 export const NDVI_CHART_COLORS = ["#0071e3", "#8e8e93", "#30a14e", "#bf5af2", "#ff9f0a", "#ff375f"] as const;
 export const NDVI_PNG_SCALE = 2;
-export const NDVI_CHART_TITLE = "NDVI";
 export const NDVI_LINE_WIDTH = 1.75;
 
 const PLOT_WIDTH = 420;
@@ -71,10 +70,11 @@ export function ndviPngPixelSize(chart: Pick<NdviChart, "exportWidth" | "exportH
   return { width: chart.exportWidth * scale, height: chart.exportHeight * scale, scale };
 }
 
-export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title = NDVI_CHART_TITLE,
+export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title?: string,
   display?: { sample?: boolean; t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields"> },
 ): NdviChart {
   const t = display?.t ?? messages.EN;
+  title ??= indexName(DEFAULT_VEGETATION_INDEX, t);
   const predicted = display?.estimate.predictedLbsPerAcre;
   const prediction = display
     ? `${t.predicted} · ${predicted == null ? t.unavailable + " (" + display.unit + ")" : formatYield(predicted, display.unit, t.locale)}`

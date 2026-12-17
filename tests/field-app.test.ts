@@ -81,7 +81,8 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get("footer strong").textContent).toBe("Jose L. Landivar Scott");
     expect(get("footer").textContent).toContain(t.disclaimer);
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
-    expect(get(".choice button").textContent).toBe(t.canopy);
+    expect(get(".choice button[aria-pressed=true]").textContent).toBe(t.canopy);
+    expect(t.estimate).toBe(["Yield estimate", "Estimación del rendimiento", "Estimativa de produtividade"][n]);
     expect(get(".banner").textContent).toContain(["Draw", "dibuja", "desenhe"][n]);
     expect(t.units["qq/ha"]).toMatch(/100 (lbs|libras)/);
     expect(t.units["qq/ha"]).not.toMatch(/cotton|algodón|algodão/i);
@@ -122,6 +123,7 @@ it("converts both presets, preserves edits through every unit, and sends canonic
   vi.stubGlobal("fetch", fetchMock);
   await act(async () => get(".primary").click());
   const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+  expect(sent.vegetationIndex).toBe("canopeo");
   expect(sent.yields[0].lbsPerAcre).toBeCloseTo(1000, 10);
   expect(sent.yields[1].lbsPerAcre).toBeNull();
   expect(sent.yieldDefault).toBe("driscoll_field");
@@ -223,7 +225,8 @@ it("shows reliability in all languages and hides outdated results until inputs m
     click(".chart-download");
     const [svg, filename] = vi.mocked(downloadNdviPng).mock.lastCall!;
     expect(svg).not.toContain(t.sampleLabel);
-    expect(filename).toBe("fieldyield-ndvi-2025.png");
+    expect(svg).toContain(t.canopy);
+    expect(filename).toBe("fieldyield-" + t.canopy.toLowerCase().replaceAll(" ", "-") + "-2025.png");
     fill(historyInputs()[0], "15");
     expect(get('[role="status"]').textContent).toBe(t.stale);
     expect(document.querySelector(".chart-download")).toBeNull();
@@ -240,7 +243,8 @@ it("shows reliability in all languages and hides outdated results until inputs m
     fill(input, reset);
     expect(get(".reliability")).toBeTruthy();
   }
-  click(".choice button:first-child");
+  click(".choice button:nth-child(4)");
+  expect(get(".choice button[aria-pressed=true]").textContent).toBe("NDVI");
   expect(get('[role="status"]').textContent).toBe(messages.PT.stale);
   await act(async () => get(".primary").click());
   expect(document.querySelector('[role="status"]')).toBeNull();

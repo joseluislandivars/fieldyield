@@ -27,7 +27,8 @@ function curve(year: number, kind: "current" | "prior", values: (number | null)[
 
 describe("NDVI PNG export", () => {
   it("names the file for the target year and rasterizes at 2×", () => {
-    expect(ndviPngFilename(2026)).toBe("fieldyield-ndvi-2026.png");
+    expect(ndviPngFilename(2026)).toBe("fieldyield-canopy-cover-2026.png");
+    expect(ndviPngFilename(2026, "ndvi")).toBe("fieldyield-ndvi-2026.png");
     expect(ndviTargetYear([{ year: 2026, kind: "current" }, { year: 2025, kind: "prior" }], "2024-04-01")).toBe(2026);
     expect(ndviTargetYear([{ year: 2025, kind: "prior" }], "2024-04-01")).toBe(2024);
     expect(NDVI_PNG_SCALE).toBe(2);
@@ -49,7 +50,7 @@ describe("NDVI PNG export", () => {
     expect(svg).toContain(`height="${chart.exportHeight * 2}"`);
     expect(svg).toContain(`viewBox="0 0 ${chart.exportWidth} ${chart.exportHeight}"`);
     expect(svg).toContain('fill="#ffffff"');
-    expect(svg).toContain(">NDVI</text>");
+    expect(svg).toContain(">Canopy Cover</text>");
     expect(svg).toContain(">Days after planting</text>");
     expect(svg).toContain('stroke="#0071e3"');
     expect(svg).toContain('stroke="#8e8e93"');

@@ -1,6 +1,6 @@
 # FieldYield
 
-[Open FieldYield](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, choose a vegetation index, and enter historical yields. **The Texas NASS and Driscoll Field defaults are for cotton lint only.** Blank years use the selected default.
+[Open FieldYield](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, use Canopy Cover or choose another vegetation index, and enter historical yields. **The Texas NASS and Driscoll Field defaults are for cotton lint only.** Blank years use the selected default.
 
 ## Can I use another crop?
 
@@ -13,14 +13,14 @@ Choose years when the same crop grew in this field. Enter every historical yield
 Both charts use simulated observations and the same three past harvests. Blue shows the 2026 curve. The dashed line averages all four seasons.
 
 <p>
-  <img src="docs/images/ndvi-sample.png" width="49%" alt="Sample NDVI curves over 150 days. Predicted 2026 yield is 1,254 lbs/acre.">
   <img src="docs/images/canopy-cover-sample.png" width="49%" alt="Sample Canopy Cover curves over 150 days. Predicted 2026 yield is 1,194 lbs/acre.">
+  <img src="docs/images/ndvi-sample.png" width="49%" alt="Sample NDVI curves over 150 days. Predicted 2026 yield is 1,254 lbs/acre.">
 </p>
 
 ## How FieldYield estimates yield
 
 1. **Find planting dates.** Enter the target planting date or let FieldYield [estimate it](lib/planting.ts). For each season without a date, it counts back 40 days from the first rise of 0.05 above the spring minimum in the field’s median MSAVI2.
-2. **Measure vegetation.** Choose one [vegetation index](lib/vegetation.ts) for all seasons — **NDVI** (default), **Canopy Cover**, **ExG**, **GNDVI**, or **MTCI**. FieldYield masks clouds and shadows using Sentinel-2 scene classification, skips dates above the cloud limit (0–100%, default 25%), and averages the index across usable field pixels.
+2. **Measure vegetation.** Choose one [vegetation index](lib/vegetation.ts) for all seasons — **Canopy Cover** (default), **ExG**, **GNDVI**, **NDVI**, or **MTCI**. FieldYield masks clouds and shadows using Sentinel-2 scene classification, skips dates above the cloud limit (0–100%, default 25%), and averages the index across usable field pixels.
 3. **Model each season.** With at least six usable dates, FieldYield fits a [three-parameter log-normal curve](lib/log-normal.ts). Its parameters describe peak height, peak timing, and curve width. FieldYield samples the curve every five days from planting through the season (150 days by default) and averages those values.
 4. **Predict yield.** A [linear regression](lib/yield.ts) relates each earlier season’s average index to its harvested yield. The fit requires at least two prior seasons with distinct index averages. FieldYield applies the fitted line to the target season’s average.
 

@@ -54,14 +54,17 @@ describe("vegetation indexes", () => {
     expect(coarseBandsForIndex("ndvi")).toEqual([]);
   });
 
-  it("keeps one vegetation index selected, with NDVI as the default", () => {
+  it("keeps one vegetation index selected, with Canopy Cover as the default", () => {
     expect(VEGETATION_INDEXES).toEqual(["canopeo", "exg", "gndvi", "ndvi", "mtci"]);
-    expect(DEFAULT_VEGETATION_INDEX).toBe("ndvi");
-    expect(parseVegetationIndex(undefined)).toBe("ndvi");
-    expect(parseVegetationIndex("")).toBe("ndvi");
+    expect(DEFAULT_VEGETATION_INDEX).toBe("canopeo");
+    expect(parseVegetationIndex(undefined)).toBe("canopeo");
+    expect(parseVegetationIndex("")).toBe("canopeo");
+    expect(parseVegetationIndex("ndvi")).toBe("ndvi");
     expect(parseVegetationIndex("exg")).toBe("exg");
     expect(parseVegetationIndex("msavi")).toBeNull();
     let selected: VegetationIndex = DEFAULT_VEGETATION_INDEX;
+    selected = chooseVegetationIndex(selected, "ndvi");
+    expect(selected).toBe("ndvi");
     selected = chooseVegetationIndex(selected, "canopeo");
     expect(selected).toBe("canopeo");
     selected = chooseVegetationIndex(selected, "gndvi");
