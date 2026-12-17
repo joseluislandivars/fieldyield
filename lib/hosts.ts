@@ -5,6 +5,9 @@ const COG_HOSTS = new Set([
 ]);
 
 export const EARTH_SEARCH_SEARCH = "https://earth-search.aws.element84.com/v1/search";
+export const CDSE_STAC_SEARCH = "https://stac.dataspace.copernicus.eu/v1/search";
+export const CDSE_S3_ENDPOINT = "https://eodata.dataspace.copernicus.eu";
+export const CDSE_S3_BUCKET = "eodata";
 export const EARTH_SEARCH_COLLECTION = "https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a/items";
 export const PLANETARY_COMPUTER_SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
 export const PLANETARY_COMPUTER_ORIGIN = "https://planetarycomputer.microsoft.com";

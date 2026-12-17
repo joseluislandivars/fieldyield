@@ -1,0 +1,462 @@
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import proj4 from "proj4";
+import { addDays, type SeasonWindow } from "@/lib/dates";
+import { pointInRing, UserError, type LngLat } from "@/lib/geo";
+import { CDSE_S3_BUCKET, CDSE_S3_ENDPOINT, CDSE_STAC_SEARCH } from "@/lib/hosts";
+import { buildCroppedCodestream, readJp2Index, tilesForWindow, walkTileParts, type TilePart } from "@/lib/jp2";
+
+const SCALE = 0.0001;
+const HEADER_BYTES = 262_144;
+const HEADER_LIMIT = 2_097_152;
+const MAX_OBJECT_BYTES = 180_000_000;
+const READ_LIMIT = 4;
+
+export type SceneGrid = {
+  epsg: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+};
+
+export type CdseScene = {
+  date: string;
+  cloud: number;
+  red: string;
+  nir: string;
+  offset: number;
+  grid: SceneGrid;
+};
+
+/** Both read-only eodata keys have to be set. One key, or a blank value, stays on Earth Search. */
+export function cdseConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return secret(env.CDSE_S3_ACCESS_KEY) !== "" && secret(env.CDSE_S3_SECRET_KEY) !== "";
+}
+
+/** Baseline 04.00 and newer still stores the −1000 digital-number offset. Apply −0.1 once. */
+export function cdseReflectanceOffset(productId: string, stacOffset: number | null): number {
+  const baseline = processingBaseline(productId);
+  if (baseline != null) return baseline >= 4 ? -0.1 : 0;
+  if (stacOffset === 0 || stacOffset === -0.1) return stacOffset;
+  return -0.1;
+}
+
+export function processingBaseline(productId: string): number | null {
+  const match = /_N(\d{2})(\d{2})_/.exec(productId);
+  if (!match) return null;
+  return Number(match[1]) + Number(match[2]) / 100;
+}
+
+export function eodataObjectKey(href: string): string | null {
+  if (!href.startsWith("s3://eodata/")) return null;
+  const key = href.slice("s3://eodata/".length).split("?")[0] ?? "";
+  if (key.length === 0 || key.length > 700 || key.split("/").includes("..")) return null;
+  if (!/^Sentinel-2\/MSI\/L2A(?:_N\d{4})?\/\d{4}\/\d{2}\/\d{2}\/[A-Za-z0-9._/-]+_B(?:04|08)_10m\.jp2$/.test(key)) return null;
+  return key;
+}
+
+export async function searchCdseScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number): Promise<CdseScene[]> {
+  const body = {
+    collections: ["sentinel-2-l2a"],
+    intersects: { type: "Polygon", coordinates: [ring] },
+    datetime: `${window.start}T00:00:00Z/${addDays(window.end, 0)}T23:59:59Z`,
+    query: { "eo:cloud_cover": { lte: cloudPercent } },
+    limit: 100,
+  };
+  const features = await stacPages(body);
+  const byDate = new Map<string, CdseScene>();
+  for (const feature of features) {
+    const date = feature.properties?.datetime?.slice(0, 10) ?? "";
+    const cloud = feature.properties?.["eo:cloud_cover"];
+    const red = feature.assets?.B04_10m;
+    const nir = feature.assets?.B08_10m;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof cloud !== "number" || cloud > cloudPercent) continue;
+    if (!red?.href || !nir?.href || !eodataObjectKey(red.href) || !eodataObjectKey(nir.href)) continue;
+    const grid = gridOf(red);
+    const nirGrid = gridOf(nir);
+    if (!grid || !nirGrid || !sameGrid(grid, nirGrid)) continue;
+    const offset = cdseReflectanceOffset(feature.id ?? "", rasterOffset(red));
+    const existing = byDate.get(date);
+    if (!existing || cloud < existing.cloud) byDate.set(date, { date, cloud, red: red.href, nir: nir.href, offset, grid });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export async function readCdseWindow(
+  scene: CdseScene,
+  ring: LngLat[],
+): Promise<{ mean: number; pixels: number } | null> {
+  const keys = credentials();
+  if (!keys) {
+    throw new UserError("Copernicus pixel reads need the read-only S3 keys CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY.");
+  }
+  return withReadSlot(async () => {
+    const client = new S3Client({
+      region: "default",
+      endpoint: CDSE_S3_ENDPOINT,
+      forcePathStyle: true,
+      credentials: keys,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+    const projected = projectRing(ring, scene.grid.epsg);
+    const window = pixelWindow(scene.grid, projected);
+    if (!window) return null;
+    try {
+      const [red, nir] = await Promise.all([
+        readBand(client, scene.red, window),
+        readBand(client, scene.nir, window),
+      ]);
+      if (!red || !nir || red.width !== nir.width || red.height !== nir.height || red.originCol !== nir.originCol || red.originRow !== nir.originRow) {
+        return null;
+      }
+      return meanNdvi(red, nir, scene.grid, projected, window, scene.offset);
+    } catch (error) {
+      throw asReadError(error);
+    }
+  });
+}
+
+type PixelWindow = { left: number; top: number; right: number; bottom: number };
+
+async function readBand(
+  client: S3Client,
+  href: string,
+  window: PixelWindow,
+): Promise<{ samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null> {
+  const key = eodataObjectKey(href);
+  if (!key) return null;
+  let prefix = await getRange(client, key, 0, HEADER_BYTES - 1);
+  let indexed = readJp2Index(prefix);
+  if (indexed === "need-more") {
+    prefix = await getRange(client, key, 0, HEADER_LIMIT - 1);
+    indexed = readJp2Index(prefix);
+  }
+  if (indexed === "need-more" || indexed == null) return null;
+  const covering = new Set(tilesForWindow(indexed.siz, window.left, window.top, window.right, window.bottom).map((tile) => tile.index));
+  if (covering.size === 0) return null;
+  const downloaded = indexed.indexed
+    ? await downloadParts(client, key, indexed.tiles.filter((part) => covering.has(part.index)))
+    : await downloadWholeTile(client, key, indexed.tilesStart, covering);
+  if (downloaded.length === 0) return null;
+  const crop = buildCroppedCodestream(indexed, groupParts(downloaded), window.left, window.top, window.right, window.bottom);
+  if (!crop) return null;
+  const samples = await decodeUint16(crop.bytes, crop.width, crop.height);
+  if (!samples) return null;
+  return { samples, width: crop.width, height: crop.height, originCol: crop.originCol, originRow: crop.originRow };
+}
+
+async function downloadWholeTile(client: S3Client, key: string, tilesStart: number, covering: Set<number>): Promise<{ index: number; bytes: Uint8Array }[]> {
+  const file = await getObject(client, key);
+  const walked = walkTileParts(file, tilesStart);
+  if (!walked) return [];
+  return sliceParts(file, walked.filter((part) => covering.has(part.index)));
+}
+
+async function downloadParts(client: S3Client, key: string, parts: TilePart[]): Promise<{ index: number; bytes: Uint8Array }[]> {
+  const groups = mergeRanges(parts);
+  const downloaded = await Promise.all(groups.map(async (group) => ({ group, bytes: await getRange(client, key, group.start, group.end) })));
+  const out: { index: number; bytes: Uint8Array }[] = [];
+  for (const { group, bytes } of downloaded) {
+    for (const part of group.parts) {
+      const start = part.fileOffset - group.start;
+      out.push({ index: part.index, bytes: bytes.subarray(start, start + part.length) });
+    }
+  }
+  return out;
+}
+
+function sliceParts(file: Uint8Array, parts: TilePart[]): { index: number; bytes: Uint8Array }[] {
+  return parts.map((part) => ({ index: part.index, bytes: file.subarray(part.fileOffset, part.fileOffset + part.length) }));
+}
+
+function groupParts(parts: { index: number; bytes: Uint8Array }[]): { index: number; parts: Uint8Array[] }[] {
+  const grouped = new Map<number, Uint8Array[]>();
+  for (const part of parts) {
+    const list = grouped.get(part.index) ?? [];
+    list.push(part.bytes);
+    grouped.set(part.index, list);
+  }
+  return [...grouped.entries()].map(([index, bodies]) => ({ index, parts: bodies }));
+}
+
+function mergeRanges(parts: TilePart[]): { start: number; end: number; parts: TilePart[] }[] {
+  const sorted = [...parts].sort((a, b) => a.fileOffset - b.fileOffset);
+  const groups: { start: number; end: number; parts: TilePart[] }[] = [];
+  for (const part of sorted) {
+    const end = part.fileOffset + part.length - 1;
+    const last = groups[groups.length - 1];
+    if (last && part.fileOffset <= last.end + 1) {
+      last.end = Math.max(last.end, end);
+      last.parts.push(part);
+    } else {
+      groups.push({ start: part.fileOffset, end, parts: [part] });
+    }
+  }
+  return groups;
+}
+
+async function getRange(client: S3Client, key: string, start: number, end: number): Promise<Uint8Array> {
+  const response = await client.send(new GetObjectCommand({
+    Bucket: CDSE_S3_BUCKET,
+    Key: key,
+    Range: `bytes=${start}-${end}`,
+  }), { abortSignal: AbortSignal.timeout(20_000) });
+  return readBody(response.Body, end - start + 1);
+}
+
+async function getObject(client: S3Client, key: string): Promise<Uint8Array> {
+  const response = await client.send(new GetObjectCommand({ Bucket: CDSE_S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(40_000) });
+  const size = Number(response.ContentLength ?? 0);
+  if (size > MAX_OBJECT_BYTES) throw new Error("scene");
+  return readBody(response.Body, size || MAX_OBJECT_BYTES);
+}
+
+async function readBody(body: unknown, maxBytes: number): Promise<Uint8Array> {
+  const transform = body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined;
+  if (!transform?.transformToByteArray) throw new Error("scene");
+  const bytes = await transform.transformToByteArray();
+  if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) throw new Error("scene");
+  return bytes;
+}
+
+async function decodeUint16(codestream: Uint8Array, width: number, height: number): Promise<ArrayLike<number> | null> {
+  const decoderModule = await openJpeg();
+  const decoder = new decoderModule.J2KDecoder();
+  try {
+    decoder.getEncodedBuffer(codestream.byteLength).set(codestream);
+    try {
+      decoder.decode();
+    } catch {
+      return null;
+    }
+    const info = decoder.getFrameInfo();
+    if (info.width !== width || info.height !== height || info.componentCount !== 1 || info.bitsPerSample !== 16) return null;
+    const bytes = decoder.getDecodedBuffer();
+    const count = width * height;
+    if (bytes.length < count * 2) return null;
+    const samples = info.isSigned ? new Int16Array(count) : new Uint16Array(count);
+    for (let index = 0; index < count; index += 1) {
+      const value = bytes[index * 2] | (bytes[index * 2 + 1] << 8);
+      samples[index] = info.isSigned && value >= 0x8000 ? value - 0x10000 : value;
+    }
+    return samples;
+  } finally {
+    decoder.delete();
+  }
+}
+
+let jpegPromise: ReturnType<typeof loadOpenJpeg> | null = null;
+
+function openJpeg() {
+  jpegPromise ??= loadOpenJpeg();
+  return jpegPromise;
+}
+
+async function loadOpenJpeg() {
+  const loaded = await import("@cornerstonejs/codec-openjpeg/decodewasmjs");
+  return loaded.default({ print: () => undefined, printErr: () => undefined });
+}
+
+function meanNdvi(
+  redBand: { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number },
+  nirBand: { samples: ArrayLike<number> },
+  grid: SceneGrid,
+  projected: LngLat[],
+  window: PixelWindow,
+  offset: number,
+): { mean: number; pixels: number } | null {
+  const nativeW = window.right - window.left;
+  const nativeH = window.bottom - window.top;
+  const scale = Math.min(1, 48 / Math.max(nativeW, nativeH));
+  const outW = Math.max(1, Math.round(nativeW * scale));
+  const outH = Math.max(1, Math.round(nativeH * scale));
+  let sum = 0;
+  let pixels = 0;
+  for (let row = 0; row < outH; row += 1) {
+    for (let col = 0; col < outW; col += 1) {
+      const srcCol = window.left + ((col + 0.5) / outW) * nativeW;
+      const srcRow = window.top + ((row + 0.5) / outH) * nativeH;
+      const redDn = bilinear(redBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow);
+      const nirDn = bilinear(nirBand.samples, redBand.width, redBand.height, srcCol - redBand.originCol, srcRow - redBand.originRow);
+      if (!Number.isFinite(redDn) || !Number.isFinite(nirDn) || redDn === 0 || nirDn === 0) continue;
+      const red = redDn * SCALE + offset;
+      const nir = nirDn * SCALE + offset;
+      const denom = nir + red;
+      if (!Number.isFinite(denom) || denom === 0) continue;
+      const ndvi = (nir - red) / denom;
+      if (!Number.isFinite(ndvi) || ndvi < -1 || ndvi > 1) continue;
+      const x = grid.minX + (srcCol / grid.width) * (grid.maxX - grid.minX);
+      const y = grid.maxY - (srcRow / grid.height) * (grid.maxY - grid.minY);
+      if (!pointInRing(x, y, projected)) continue;
+      sum += ndvi;
+      pixels += 1;
+    }
+  }
+  if (pixels < 3) return null;
+  return { mean: sum / pixels, pixels };
+}
+
+function bilinear(samples: ArrayLike<number>, width: number, height: number, x: number, y: number): number {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  if (x0 < 0 || y0 < 0 || x0 >= width || y0 >= height) return 0;
+  const x1 = Math.min(x0 + 1, width - 1);
+  const y1 = Math.min(y0 + 1, height - 1);
+  const v00 = Number(samples[y0 * width + x0]);
+  const v10 = Number(samples[y0 * width + x1]);
+  const v01 = Number(samples[y1 * width + x0]);
+  const v11 = Number(samples[y1 * width + x1]);
+  if (v00 === 0 || v10 === 0 || v01 === 0 || v11 === 0) return 0;
+  const fx = x - x0;
+  const fy = y - y0;
+  return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+}
+
+function pixelWindow(grid: SceneGrid, ring: LngLat[]): PixelWindow | null {
+  if (!overlaps(ring, grid.minX, grid.minY, grid.maxX, grid.maxY)) return null;
+  const cols = ring.map((point) => ((point[0] - grid.minX) / (grid.maxX - grid.minX)) * grid.width);
+  const rows = ring.map((point) => ((grid.maxY - point[1]) / (grid.maxY - grid.minY)) * grid.height);
+  const left = clamp(Math.floor(Math.min(...cols)), 0, grid.width - 1);
+  const right = clamp(Math.ceil(Math.max(...cols)), left + 1, grid.width);
+  const top = clamp(Math.floor(Math.min(...rows)), 0, grid.height - 1);
+  const bottom = clamp(Math.ceil(Math.max(...rows)), top + 1, grid.height);
+  return { left, top, right, bottom };
+}
+
+type StacAsset = {
+  href?: string;
+  "proj:bbox"?: number[];
+  "proj:shape"?: number[];
+  "proj:transform"?: number[];
+  "proj:code"?: string;
+  "raster:offset"?: number;
+};
+
+type StacFeature = {
+  id?: string;
+  properties?: { datetime?: string; "eo:cloud_cover"?: number };
+  assets?: { B04_10m?: StacAsset; B08_10m?: StacAsset };
+};
+
+async function stacPages(body: unknown): Promise<StacFeature[]> {
+  const features: StacFeature[] = [];
+  let url: string | null = CDSE_STAC_SEARCH;
+  let payload: string | null = JSON.stringify(body);
+  for (let page = 0; page < 5 && url; page += 1) {
+    if (!isCdseStac(url)) throw new Error("stac");
+    const response = await fetch(url, {
+      method: payload ? "POST" : "GET",
+      headers: payload ? { "content-type": "application/json", accept: "application/geo+json" } : { accept: "application/geo+json" },
+      body: payload ?? undefined,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error("stac");
+    const parsed = (await response.json()) as { features?: StacFeature[]; links?: { rel?: string; href?: string }[] };
+    features.push(...(parsed.features ?? []));
+    const next = parsed.links?.find((link) => link.rel === "next" && link.href && isCdseStac(link.href))?.href ?? null;
+    url = next;
+    payload = null;
+    if ((parsed.features?.length ?? 0) < 100) break;
+  }
+  return features;
+}
+
+function gridOf(asset: StacAsset): SceneGrid | null {
+  const bbox = asset["proj:bbox"];
+  const shape = asset["proj:shape"];
+  const transform = asset["proj:transform"];
+  if (!bbox || bbox.length !== 4 || !shape || shape.length < 2) return null;
+  if (transform && transform.length >= 6 && (transform[1] !== 0 || transform[3] !== 0)) return null;
+  const epsg = Number(asset["proj:code"]?.replace("EPSG:", ""));
+  const height = shape[0];
+  const width = shape[1];
+  if (!Number.isInteger(epsg) || epsg <= 0 || !Number.isFinite(width) || !Number.isFinite(height) || width < 2 || height < 2) return null;
+  if (bbox[2] <= bbox[0] || bbox[3] <= bbox[1]) return null;
+  return { epsg, minX: bbox[0], minY: bbox[1], maxX: bbox[2], maxY: bbox[3], width, height };
+}
+
+function sameGrid(left: SceneGrid, right: SceneGrid): boolean {
+  return left.epsg === right.epsg && left.width === right.width && left.height === right.height && left.minX === right.minX && left.maxY === right.maxY;
+}
+
+function rasterOffset(asset: StacAsset): number | null {
+  return typeof asset["raster:offset"] === "number" ? asset["raster:offset"] : null;
+}
+
+function credentials(): { accessKeyId: string; secretAccessKey: string } | null {
+  const accessKeyId = secret(process.env.CDSE_S3_ACCESS_KEY);
+  const secretAccessKey = secret(process.env.CDSE_S3_SECRET_KEY);
+  if (!accessKeyId || !secretAccessKey) return null;
+  return { accessKeyId, secretAccessKey };
+}
+
+function secret(value: string | undefined): string {
+  return value?.trim() ?? "";
+}
+
+function asReadError(error: unknown): Error {
+  if (error instanceof UserError) return error;
+  const named = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  const status = named.$metadata?.httpStatusCode;
+  if (status === 401 || status === 403 || named.name === "AccessDenied" || named.name === "InvalidAccessKeyId" || named.name === "SignatureDoesNotMatch") {
+    return new UserError("Copernicus rejected the read-only S3 keys. Check them under Apps > App Secrets.");
+  }
+  return new Error("scene");
+}
+
+function projectRing(ring: LngLat[], epsg: number): LngLat[] {
+  if (epsg === 4326) return ring;
+  const key = `EPSG:${epsg}`;
+  const def = utmDef(epsg);
+  if (!def) throw new Error("crs");
+  proj4.defs(key, def);
+  return ring.map((point) => {
+    const projected = proj4("EPSG:4326", key, point);
+    return [projected[0], projected[1]];
+  });
+}
+
+function utmDef(epsg: number): string | null {
+  if (epsg >= 32601 && epsg <= 32660) return `+proj=utm +zone=${epsg - 32600} +datum=WGS84 +units=m +no_defs`;
+  if (epsg >= 32701 && epsg <= 32760) return `+proj=utm +zone=${epsg - 32700} +south +datum=WGS84 +units=m +no_defs`;
+  return null;
+}
+
+function overlaps(ring: LngLat[], minX: number, minY: number, maxX: number, maxY: number): boolean {
+  const xs = ring.map((point) => point[0]);
+  const ys = ring.map((point) => point[1]);
+  return Math.max(...xs) >= minX && Math.min(...xs) <= maxX && Math.max(...ys) >= minY && Math.min(...ys) <= maxY;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+let running = 0;
+const waiting: Array<() => void> = [];
+
+function withReadSlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      running += 1;
+      task().then(resolve, reject).finally(() => {
+        running -= 1;
+        waiting.shift()?.();
+      });
+    };
+    if (running < READ_LIMIT) start();
+    else waiting.push(start);
+  });
+}
+
+function isCdseStac(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "stac.dataspace.copernicus.eu" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}

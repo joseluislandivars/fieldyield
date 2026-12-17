@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["geotiff", "proj4"],
+  serverExternalPackages: ["geotiff", "proj4", "@aws-sdk/client-s3", "@cornerstonejs/codec-openjpeg"],
   async headers() {
     return [
       {

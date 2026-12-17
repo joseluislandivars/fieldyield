@@ -37,9 +37,9 @@ If the satellite service fails, the page says the numbers are **sample data**.
 
 ## The method
 
-For the drawn field, FieldYield reads public Sentinel-2 Collection 1 Level-2A from Element 84 Earth Search (the same public mirror Nadir uses). No API key is required.
+For the drawn field, FieldYield reads Sentinel-2 Level-2A. When the read-only Copernicus Data Space S3 keys are set on the server, it lists scenes from the Copernicus catalog and reads the red and near-infrared pixels from that archive. Processing baseline 04.00 and newer applies the −0.1 reflectance offset once. Until both keys are set, it keeps using Element 84 Earth Search: Collection 1, and the older public COGs when Collection 1 has no clear date, without applying −0.1 a second time.
 
-NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. When Collection 1 has no clear dates, FieldYield uses the older Earth Search Sentinel-2 COGs and does not apply that −0.1 again, because those files already store offset-removed reflectance. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
+NDVI, a unitless index, is `(near infrared − red) / (near infrared + red)`. Collection 1 reflectance is digital number × 0.0001 − 0.1. The value kept for each clear date is the average NDVI of the pixels inside the field. Dates whose scene cloud cover is above the selected percent are dropped.
 
 That is done for this season, from the planting date, and for the earlier years you list. Left blank, those years are the current season and the **five earlier seasons**.
 

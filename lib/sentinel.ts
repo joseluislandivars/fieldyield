@@ -1,7 +1,8 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
+import { cdseConfigured, readCdseWindow, searchCdseScenes, type SceneGrid } from "@/lib/cdse";
 import { addDays, daysBetween, type SeasonWindow } from "@/lib/dates";
-import { pointInRing, type LngLat } from "@/lib/geo";
+import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
 import type { Observation } from "@/lib/yield";
 
@@ -18,6 +19,8 @@ type Scene = {
   nir: string;
   /** Added to DN × 0.0001. Collection 1 needs −0.1. The older COGs already removed it. */
   offset: number;
+  /** Set when the scene is a Copernicus JP2. Earth Search scenes leave this empty. */
+  grid?: SceneGrid;
 };
 
 /**
@@ -43,20 +46,25 @@ export async function fetchSeasonObservations(
   ring: LngLat[],
   cloudPercent: number,
 ): Promise<SeasonFetch> {
+  const useCdse = cdseConfigured();
   try {
-    const scenes = await searchScenes(window, ring, cloudPercent);
+    const scenes = await searchScenes(window, ring, cloudPercent, useCdse);
     if (scenes.length === 0) {
       return { observations: [], upstreamError: false, note: null };
     }
     const chosen = thin(scenes, MAX_DATES);
     const reads = await pool(chosen, 4, async (scene) => {
       try {
-        const zonal = await withTimeout(zonalMeanNdvi(scene.red, scene.nir, ring, scene.offset), SCENE_TIMEOUT_MS);
+        const zonal = await withTimeout(
+          scene.grid ? readCdseWindow({ ...scene, grid: scene.grid }, ring) : zonalMeanNdvi(scene.red, scene.nir, ring, scene.offset),
+          scene.grid ? 45_000 : SCENE_TIMEOUT_MS,
+        );
         if (!zonal) return null;
         const day = daysBetween(window.start, scene.date);
         if (day < 0 || day > daysBetween(window.start, window.end)) return null;
         return { day, ndvi: zonal.mean, pixels: zonal.pixels };
-      } catch {
+      } catch (error) {
+        if (error instanceof UserError) throw error;
         return null;
       }
     });
@@ -76,17 +84,22 @@ export async function fetchSeasonObservations(
       .filter(([, value]) => value.pixels > 0)
       .map(([day, value]) => ({ day, ndvi: value.sum / value.pixels }))
       .sort((a, b) => a.day - b.day);
+    if (useCdse && observations.length === 0) {
+      throw new UserError("Copernicus scenes were found, but the field pixels could not be read.");
+    }
     return {
       observations,
       upstreamError: observations.length === 0 && failures === chosen.length,
       note: failures > 0 ? `${failures} clear dates could not be read and were skipped.` : null,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof UserError) throw error;
     return { observations: [], upstreamError: true, note: "The satellite catalog did not respond." };
   }
 }
 
-async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number): Promise<Scene[]> {
+async function searchScenes(window: SeasonWindow, ring: LngLat[], cloudPercent: number, useCdse: boolean): Promise<Scene[]> {
+  if (useCdse) return searchCdseScenes(window, ring, cloudPercent);
   const [collection1, legacy] = await Promise.all([
     searchCollection("sentinel-2-c1-l2a", window, ring, cloudPercent).catch(() => null),
     searchCollection("sentinel-2-l2a", window, ring, cloudPercent).catch(() => null),

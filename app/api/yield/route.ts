@@ -6,7 +6,7 @@ import { estimateFromObservations, type SeasonInput } from "@/lib/yield";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const hits = new Map<string, number[]>();
 
