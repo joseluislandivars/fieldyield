@@ -591,6 +591,9 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
     if (!points) return [];
     return [{ curve, color: COLORS[index % COLORS.length] ?? "#0071e3", points, bold: curve.kind === "current" }];
   });
+  const meanPoints = meanNdviPoints(plotted.map((series) => series.curve))
+    .map((point) => `${xOf(point.day)},${yOf(point.ndvi)}`)
+    .join(" ");
   return (
     <figure className="chart-block">
       <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Modeled NDVI, unitless, against days after planting">
@@ -616,6 +619,9 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
         {plotted.map((series) => (
           <polyline key={series.curve.year} fill="none" stroke={series.color} strokeWidth={series.bold ? 2.5 : 1.4} strokeLinejoin="round" strokeLinecap="round" points={series.points} />
         ))}
+        {meanPoints ? (
+          <polyline fill="none" stroke="#1d1d1f" strokeWidth={1.75} strokeDasharray="6 4" strokeLinejoin="miter" strokeLinecap="butt" points={meanPoints} />
+        ) : null}
       </svg>
       <ul className="chart-legend">
         {plotted.map((series) => (
@@ -626,9 +632,35 @@ function CurveChart({ curves, seasonDays }: { curves: SeasonCurve[]; seasonDays:
             <span>{series.curve.year}</span>
           </li>
         ))}
+        {meanPoints ? (
+          <li>
+            <svg width="22" height="10" aria-hidden="true">
+              <line x1="1" y1="5" x2="21" y2="5" stroke="#1d1d1f" strokeWidth={1.75} strokeDasharray="6 4" strokeLinecap="butt" />
+            </svg>
+            <span>Mean (all years)</span>
+          </li>
+        ) : null}
       </ul>
     </figure>
   );
+}
+
+/** Mean modeled NDVI at each day. Hidden unless two or more years have a curve. */
+function meanNdviPoints(curves: SeasonCurve[]): { day: number; ndvi: number }[] {
+  const modeled = curves.filter((curve) => curve.grid.some((point) => point.ndvi != null));
+  if (modeled.length < 2) return [];
+  const byDay = new Map<number, number[]>();
+  for (const curve of modeled) {
+    for (const point of curve.grid) {
+      if (point.ndvi == null) continue;
+      const samples = byDay.get(point.day) ?? [];
+      samples.push(point.ndvi);
+      byDay.set(point.day, samples);
+    }
+  }
+  return [...byDay.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([day, samples]) => ({ day, ndvi: samples.reduce((sum, value) => sum + value, 0) / samples.length }));
 }
 
 function dayTicks(seasonDays: number): number[] {
