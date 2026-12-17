@@ -1,3 +1,4 @@
+import { createPreviewLimit, sharedLimit } from "./api-limits";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const policies = {
@@ -7,7 +8,7 @@ const policies = {
   tile: { limit: 300, error: "Too many map tiles requested. Wait a moment and try again." },
 } as const;
 type Route = keyof typeof policies;
-const windowMs = 60_000;
+const localViewer = Symbol("preview");
 
 function denied(status: number, error: string, headers: Record<string, string> = {}) {
   return Response.json({ error }, {
@@ -23,7 +24,7 @@ let keyIssuer: string | undefined;
 
 // The proxy authenticates visitors. Only its signed assertion identifies a caller.
 // Never derive the issuer, key URL or expected audience from request data.
-async function caller(request: Request): Promise<string | Response> {
+async function caller(request: Request): Promise<string | typeof localViewer | Response> {
   const issuer = process.env.CURSOR_APP_IDENTITY_ISSUER;
   const audience = process.env.CURSOR_APP_ID;
   const v2 = request.headers.get("x-cursor-identity-v2");
@@ -35,7 +36,7 @@ async function caller(request: Request): Promise<string | Response> {
     const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
     if (host && local.test(host) && local.test(new URL(request.url).host) &&
         (!request.headers.has("origin") || request.headers.get("origin") === `http://${host}`)) {
-      return "local-preview";
+      return localViewer;
     }
   }
   if (!token || !issuer || !audience || token.length > 16_384) return unauthorized();
@@ -65,10 +66,8 @@ async function caller(request: Request): Promise<string | Response> {
   }
 }
 
-// A global ceiling per route bounds memory as well as upstream work. Blocked
-// requests never extend the rolling window. Counters live in this server process.
-export function createApiGuard() {
-  const windows = new Map<Route, { at: number; subject: string }[]>();
+export function createApiGuard(limitHosted = sharedLimit) {
+  const limitPreview = createPreviewLimit();
   return async (request: Request, route: Route): Promise<Response | null> => {
     const site = request.headers.get("sec-fetch-site");
     if (site && site !== "same-origin" && site !== "none") {
@@ -78,17 +77,14 @@ export function createApiGuard() {
     if (subject instanceof Response) return subject;
 
     const { limit, error } = policies[route];
-    const now = Date.now();
-    const recent = (windows.get(route) ?? []).filter(hit => now - hit.at < windowMs);
-    const own = recent.filter(hit => hit.subject === subject);
-    const first = own.length >= limit ? own[0] : recent.length >= limit * 4 ? recent[0] : null;
-    if (first) {
-      const seconds = Math.ceil((first.at + windowMs - now) / 1000);
-      return denied(429, error, { "retry-after": String(seconds) });
+    try {
+      const seconds = subject === localViewer
+        ? await limitPreview(route, "preview", limit)
+        : await limitHosted(route, subject, limit);
+      return seconds ? denied(429, error, { "retry-after": String(seconds) }) : null;
+    } catch {
+      return denied(503, "Service temporarily unavailable. Please try again.", { "retry-after": "10" });
     }
-    recent.push({ at: now, subject });
-    windows.set(route, recent);
-    return null;
   };
 }
 

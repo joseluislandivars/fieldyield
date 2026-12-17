@@ -22,7 +22,11 @@ Use `npm start` for hosted deployment. Keep Grok Build access private. Each API 
 
 Only `npm run dev` and `npm run preview` explicitly enable a simulated local viewer. Both bind to 127.0.0.1. Do not expose preview mode through a public proxy. Hosted identity settings disable this mode.
 
-Each viewer can run 8 estimates, 40 place searches, 20 imagery searches and 300 tile requests per rolling minute. Each route also limits total requests to four times its viewer quota. Limits are per server process and reset on restart. Use a shared store before scaling to multiple instances. A 429 response includes the wait time in seconds in `Retry-After`.
+Each viewer can run 8 estimates, 40 place searches, 20 imagery searches and 300 tile requests per rolling minute. Each route also limits total requests to four times its viewer quota. Hosted servers share a Postgres rolling window. Only the local preview uses in-memory counters. A 429 response includes the wait time in seconds in `Retry-After`.
+
+Grok Build provisions Postgres from `cursor-app.json`. The build applies pending SQL files under `migrations/` using `DATABASE_URL_UNPOOLED` or `DATABASE_URL`. Runtime requires `DATABASE_URL` and returns 503 if it cannot enforce a limit. The counter table holds the route, a SHA-256 digest of the viewer ID and the request timestamp. Each request removes expired entries for its route. No field data or tokens go into this table.
+
+To include the concurrent quota test, set `FIELDYIELD_TEST_DATABASE_URL` to an isolated test Postgres connection and run `npm test`. The test creates and removes a unique schema.
 
 ## How to use it
 

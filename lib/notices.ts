@@ -4,6 +4,7 @@ import { MAX_YIELD, type YieldUnit, yieldNumber } from "./yield-units";
 // Keep the existing English API contract. Translate at render time so visible notices
 // also change language when the user switches during a request.
 const notices: Record<string, [string, string]> = {
+  "Service temporarily unavailable. Please try again.": ["Servicio temporalmente no disponible. Inténtalo de nuevo.", "Serviço temporariamente indisponível. Tente novamente."],
   "Sign in to FieldYield and try again.": ["Inicia sesión en FieldYield e inténtalo de nuevo.", "Entre no FieldYield e tente novamente."],
   "Open FieldYield with your signed-in account.": ["Abre FieldYield con tu cuenta de usuario.", "Abra o FieldYield com sua conta de usuário."],
   "Cloud cover must be between 0% and 100%.": ["La cobertura nubosa debe estar entre el 0% y el 100%.", "A cobertura de nuvens deve estar entre 0% e 100%."],

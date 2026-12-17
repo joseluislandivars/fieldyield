@@ -1,0 +1,32 @@
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
+
+it("serializes independent database connections and expires the rolling window", async () => {
+  const connectionString = process.env.FIELDYIELD_TEST_DATABASE_URL;
+  if (!connectionString) throw new Error("Provide an isolated FIELDYIELD_TEST_DATABASE_URL");
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ connectionString, options: "-c search_path=" + schema, max: 12 });
+  await pool.query("CREATE SCHEMA " + schema);
+  try {
+    await pool.query(await readFile("migrations/001_api_limits.sql", "utf8"));
+    async function attempt(viewer: number, route = "yield") {
+      const { rows } = await pool.query("SELECT fieldyield_admit($1, $2, $3) AS delay",
+        [route, Buffer.from([viewer]), 8]);
+      return rows[0].delay;
+    }
+    const burst = await Promise.all(Array.from({ length: 32 }, () => attempt(1)));
+    expect(burst.filter(n => n === 0)).toHaveLength(8);
+    expect(burst.filter(n => n > 0 && n <= 60)).toHaveLength(24);
+    const others = await Promise.all(Array.from({ length: 32 }, (_, i) => attempt(i + 2)));
+    expect(others.filter(n => n === 0)).toHaveLength(24);
+    expect(await attempt(1, "geocode")).toBe(0);
+    await pool.query("UPDATE fieldyield_hits SET seen_at = seen_at - interval '1 minute'");
+    expect(await attempt(1)).toBe(0);
+    expect((await pool.query("SELECT * FROM fieldyield_hits WHERE endpoint='yield'")).rowCount).toBe(1);
+  } finally {
+    await pool.query("DROP SCHEMA " + schema + " CASCADE");
+    await pool.end();
+  }
+});
