@@ -16,6 +16,12 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --sheet-gap: max(0.75rem, var(--safe-bottom));
+  --above-sheet: calc(min(48dvh, 460px) + var(--sheet-gap));
+  --controls-band: 56px;
+}
+
+main:has(.maplibregl-ctrl-attrib.maplibregl-compact-show) {
+  --controls-band: 120px;
 }
 
 html,
@@ -74,15 +80,30 @@ select:focus-visible {
   height: 100%;
 }
 
+.map-root .maplibregl-ctrl-bottom-left,
+.map-root .maplibregl-ctrl-bottom-right {
+  bottom: calc(var(--above-sheet) + max(8px, var(--safe-bottom)));
+  max-height: var(--controls-band);
+}
+
 .map-root .maplibregl-ctrl-bottom-left {
-  bottom: max(8px, var(--safe-bottom));
   left: max(8px, var(--safe-left));
+}
+
+.map-root .maplibregl-ctrl-bottom-right {
+  right: max(8px, var(--safe-right));
 }
 
 .map-root .maplibregl-ctrl-attrib {
   background: rgba(255, 255, 255, 0.9);
   border-radius: 8px;
   font-size: 11px;
+}
+
+.map-root .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  max-width: min(340px, calc(100vw - 24px));
+  max-height: calc(var(--controls-band) - 16px);
+  overflow: auto;
 }
 
 .map-root .maplibregl-ctrl-scale {
@@ -281,13 +302,12 @@ select:focus-visible {
 .map-dock {
   position: absolute;
   z-index: 22;
-  left: 50%;
-  bottom: calc(min(48dvh, 460px) + var(--sheet-gap) + 8px);
+  left: max(12px, var(--safe-left));
+  bottom: calc(var(--above-sheet) + var(--controls-band) + 12px);
   display: flex;
-  width: min(320px, calc(100vw - 24px));
-  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   pointer-events: none;
 }
@@ -337,11 +357,12 @@ select:focus-visible {
 
 .sheet-frame {
   position: absolute;
-  z-index: 25;
+  z-index: 28;
   right: max(0.75rem, var(--safe-right));
   bottom: var(--sheet-gap);
   left: max(0.75rem, var(--safe-left));
   height: min(48dvh, 460px);
+  isolation: isolate;
 }
 
 .results-sheet {
@@ -349,6 +370,13 @@ select:focus-visible {
   overflow: auto;
   border-radius: 24px;
   padding: 16px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 12px 40px rgba(0, 0, 0, 0.16);
 }
 
 .field {
@@ -523,10 +551,6 @@ table.dense td {
   white-space: nowrap;
 }
 
-.year-current {
-  font-weight: 650;
-}
-
 th,
 td {
   border-bottom: 1px solid #ececef;
@@ -547,6 +571,10 @@ td.num {
 }
 
 @media (min-width: 768px) {
+  main {
+    --above-sheet: 0px;
+  }
+
   .map-chrome {
     width: min(360px, calc(100vw - 440px - 2rem));
   }
@@ -568,9 +596,13 @@ td.num {
   }
 
   .map-dock {
-    bottom: 16px;
-    left: calc((100% - 440px - 0.75rem) / 2);
-    width: min(300px, calc(100% - 440px - 4rem));
+    left: calc(max(0.75rem, var(--safe-left)) + 52px);
+    bottom: calc(var(--controls-band) + 12px);
+    width: min(300px, calc(100vw - 440px - 0.75rem - max(0.75rem, var(--safe-left)) - 64px));
+  }
+
+  .map-root .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    max-width: min(340px, calc(100vw - 440px - 3rem));
   }
 
   .sheet-frame {
@@ -584,6 +616,11 @@ td.num {
 
   .results-sheet {
     height: 100%;
+  }
+
+  .map-root .maplibregl-ctrl-bottom-left,
+  .map-root .maplibregl-ctrl-bottom-right {
+    bottom: max(8px, var(--safe-bottom));
   }
 
   .map-root .maplibregl-ctrl-bottom-right {

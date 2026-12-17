@@ -377,7 +377,7 @@ export function FieldApp() {
         </div>
       ) : null}
       <div className="sheet-frame">
-      <section className="results-sheet glass" aria-label="Yield estimate">
+      <section className="results-sheet" aria-label="Yield estimate">
         <h1>Lint yield</h1>
         <p className="help">Estimate only. Method by Dr. Juan A. Landivar.</p>
         <label className="field">
@@ -526,7 +526,7 @@ function SeasonTable({
             const yieldLbs = curve.kind === "current" ? estimate.predictedLbsPerAcre : harvested?.lbsPerAcre ?? null;
             return (
               <tr key={curve.year}>
-                <td className={curve.kind === "current" ? "year-current" : undefined}>{curve.year}</td>
+                <td>{curve.year}</td>
                 <td>{span ? `${monthDay(span.start)} - ${monthDay(span.end)}` : "—"}</td>
                 <td className="num">{curve.clearDates}</td>
                 <td className="num">{curve.ok && curve.r2 != null ? curve.r2.toFixed(2) : "—"}</td>
