@@ -32,7 +32,7 @@ In the NDVI example, the curve peaks near 0.83, but its **seasonal average is 0.
 
 If a chart is labeled as sample data, it does not represent your field.
 
-The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units.ts) include `lbs/acre`, `kg/ha`, `@/ha` (15 kg per arroba), `qq/ha` (100 lbs per cotton quintal), or `tm/ha` (1,000 kg per tonne). The browser remembers both choices. **Download PNG** uses the same settings and labels sample data.
+The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units.ts) include `lbs/acre`, `kg/ha`, `@/ha` (15 kg per arroba), `qq/ha` (100 lbs per quintal), or `tm/ha` (1,000 kg per tonne). The browser remembers both choices. **Download PNG** uses the same settings and labels sample data.
 
 <details>
 <summary>Hosted API and database</summary>
@@ -49,7 +49,6 @@ Developed by **Jose L. Landivar Scott**. FieldYield is a personal project and is
 
 - **Dr. Juan A. Landivar** developed the yield estimation method.
 - **Dr. Pankaj Pal** contributed to FieldYield.
-- The map follows [Nadir](https://github.com/joseluislandivars/nadir) by Jose L. Landivar Scott.
 
 Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basemaps come from Esri, EOX Sentinel-2 cloudless, and OpenFreeMap.
 

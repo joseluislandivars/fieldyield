@@ -24,7 +24,7 @@ const en = {
   index: "Vegetation index", canopy: "Canopy Cover", harvested: "Harvested yield", preset: "Harvested yield default",
   cottonDefaults: "Texas NASS and Driscoll Field defaults are for cotton lint only. For other crops, fill in every year.",
   texas_nass: "Texas NASS", driscoll_field: "Driscoll Field", unit: "Yield unit",
-  units: { "lbs/acre": "lbs/acre", "kg/ha": "kg/ha", "@/ha": "arrobas/ha (@/ha)", "qq/ha": "cotton quintals/ha (qq/ha, 100 lbs each)", "tm/ha": "metric tonnes/ha (tm/ha)" },
+  units: { "lbs/acre": "lbs/acre", "kg/ha": "kg/ha", "@/ha": "arrobas/ha (@/ha)", "qq/ha": "quintals/ha (qq/ha, 100 lbs each)", "tm/ha": "metric tonnes/ha (tm/ha)" },
   reading: "Analyzing satellite images…", calculate: "Estimate yield", predicted: "Predicted yield",
   unavailable: "Not available", average: "Compared with earlier seasons", history: "Historical average yield",
   gap: "Predicted yield is {amount} {direction} the historical average.", similarYield: "Predicted yield is close to the historical average.",

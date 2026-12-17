@@ -6,13 +6,13 @@ export const MAX_YIELD = 8000;
 const KG_HA_PER_LB_ACRE = 1.12085116;
 const KG_PER_ARROBA = 15;
 const KG_PER_LB = 0.45359237;
-const KG_PER_COTTON_QUINTAL = 100 * KG_PER_LB;
+const KG_PER_QUINTAL = 100 * KG_PER_LB;
 const KG_PER_METRIC_TONNE = 1000;
 const factors: Record<YieldUnit, number> = {
   "lbs/acre": 1,
   "kg/ha": KG_HA_PER_LB_ACRE,
   "@/ha": KG_HA_PER_LB_ACRE / KG_PER_ARROBA,
-  "qq/ha": KG_HA_PER_LB_ACRE / KG_PER_COTTON_QUINTAL,
+  "qq/ha": KG_HA_PER_LB_ACRE / KG_PER_QUINTAL,
   "tm/ha": KG_HA_PER_LB_ACRE / KG_PER_METRIC_TONNE,
 };
 

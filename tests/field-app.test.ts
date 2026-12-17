@@ -83,7 +83,8 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(".choice button").textContent).toBe(t.canopy);
     expect(get(".banner").textContent).toContain(["Draw", "dibuja", "desenhe"][n]);
-    expect(t.units["qq/ha"]).toContain("100");
+    expect(t.units["qq/ha"]).toMatch(/100 (lbs|libras)/);
+    expect(t.units["qq/ha"]).not.toMatch(/cotton|algodón|algodão/i);
     for (const label of Object.values(t.units)) expect(label).toBe(label.toLowerCase());
     expect(Array.from(document.querySelectorAll("option"), option => option.text)).toEqual(Object.values(t.units));
   }

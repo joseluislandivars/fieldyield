@@ -20,7 +20,7 @@ describe("yield conversions", () => {
     expect(yieldInput(entry, unit, "en-US")).toBe(String(value));
   });
 
-  it("uses 100 pounds per cotton quintal and 1000 kilograms per metric tonne", () => {
+  it("uses 100 pounds per quintal and 1000 kilograms per metric tonne", () => {
     expect(fromLbsPerAcre(toLbsPerAcre(1, "qq/ha"), "kg/ha")).toBeCloseTo(45.359237, 10);
     expect(fromLbsPerAcre(toLbsPerAcre(1, "tm/ha"), "kg/ha")).toBeCloseTo(1000, 10);
     const entry = readYield("1,25", "tm/ha");
