@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/api-access";
 import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
 import { MAX_YIELD } from "@/lib/yield-units";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
@@ -12,12 +13,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const hits = new Map<string, number[]>();
-
 export async function POST(request: Request) {
-  if (!allow(clientKey(request), 8, 60_000)) {
-    return Response.json({ error: "Too many estimates. Wait a moment and try again." }, { status: 429 });
-  }
+  const denial = await guardApi(request, "yield");
+  if (denial) return denial;
   let body: unknown;
   try {
     body = await request.json();
@@ -34,7 +32,7 @@ export async function POST(request: Request) {
   const mode = readYieldAccept(request.headers.get("accept"));
   if (mode === "json") {
     try {
-      return Response.json(await runYield(input));
+      return Response.json(await runYield(input), { headers: { "cache-control": "private, no-store" } });
     } catch (error) {
       if (error instanceof UserError) return Response.json({ error: error.message }, { status: 400 });
       return Response.json({ error: "The estimate could not be completed." }, { status: 500 });
@@ -75,7 +73,7 @@ function streamYield(input: YieldRequest, mode: "ndjson" | "sse"): Response {
   return new Response(stream, {
     headers: {
       "content-type": mode === "sse" ? "text/event-stream; charset=utf-8" : "application/x-ndjson; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
+      "cache-control": "private, no-store, no-transform",
       "x-accel-buffering": "no",
     },
   });
@@ -143,8 +141,8 @@ function parseBody(body: unknown) {
     throw new UserError("Season length must be between 30 and 220 days.");
   }
   const cloudPercent = Number(record.cloudPercent ?? DEFAULT_CLOUD_PERCENT);
-  if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > DEFAULT_CLOUD_PERCENT) {
-    throw new UserError(`Cloud cover must be between 0 and ${DEFAULT_CLOUD_PERCENT}%.`);
+  if (!Number.isFinite(cloudPercent) || cloudPercent < 0 || cloudPercent > 100) {
+    throw new UserError("Cloud cover must be between 0% and 100%.");
   }
   const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "");
   const priorYears = new Set(
@@ -184,17 +182,4 @@ function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsP
     yields.push({ year, lbsPerAcre });
   }
   return yields;
-}
-
-function allow(key: string, limit: number, windowMs: number): boolean {
-  const now = Date.now();
-  const recent = (hits.get(key) ?? []).filter((time) => now - time < windowMs);
-  if (recent.length >= limit) return false;
-  recent.push(now);
-  hits.set(key, recent);
-  return true;
-}
-
-function clientKey(request: Request): string {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
 }

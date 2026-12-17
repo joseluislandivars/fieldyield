@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/api-access";
 import { imageryTileUpstream } from "@/lib/imagery";
 import { isTileIndex } from "@/lib/hosts";
 
@@ -6,6 +7,8 @@ export const dynamic = "force-dynamic";
 const SOURCES = new Set(["sentinel-2", "landsat", "naip", "sentinel-1", "aerial", "maxar-open"]);
 
 export async function GET(request: Request, context: { params: Promise<{ z: string; x: string; y: string }> }) {
+  const denial = await guardApi(request, "tile");
+  if (denial) return denial;
   const { z: zText, x: xText, y: yText } = await context.params;
   const z = Number(zText);
   const x = Number(xText);
@@ -26,7 +29,7 @@ export async function GET(request: Request, context: { params: Promise<{ z: stri
     return new Response(bytes, {
       headers: {
         "content-type": type,
-        "cache-control": "public, max-age=3600",
+        "cache-control": "private, no-store",
       },
     });
   } catch {

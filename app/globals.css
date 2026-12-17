@@ -8,6 +8,9 @@
 }
 
 :root {
+  --input-size: 15px;
+  --input-height: 40px;
+  --label-size: 13px;
   --ink: #1d1d1f;
   --muted: #6e6e73;
   --blue: #0071e3;
@@ -152,7 +155,7 @@ select:focus-visible {
   flex: 1;
   border: 0;
   background: transparent;
-  font-size: 15px;
+  font-size: var(--input-size);
 }
 
 .search-pill input::placeholder {
@@ -351,7 +354,7 @@ select:focus-visible {
   border-radius: 16px;
   padding: 8px 12px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--label-size);
   line-height: 1.35;
   text-align: center;
 }
@@ -414,31 +417,116 @@ select:focus-visible {
   gap: 4px;
   margin: 10px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--label-size);
 }
 
-.field input,
-.field select {
+.field input:not([type="range"]),
+.unit-picker {
+  box-sizing: border-box;
+  height: var(--input-height);
   min-width: 0;
   border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 10px;
   background: white;
   padding: 8px 10px;
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--input-size);
 }
 
 .unit-field {
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.unit-field select {
-  max-width: 100%;
+.unit-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 108px;
+  padding: 0 12px;
   border-radius: 999px;
-  font-size: 13px;
+  background: rgba(0, 113, 227, 0.09);
+  border-color: rgba(0, 113, 227, 0.16);
+  color: #0062c5;
+  font-weight: 500;
+}
+
+/* The native menu keeps localized long names, keyboard navigation and mobile pickers. */
+.unit-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.unit-picker:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .unit-picker:hover { background: rgba(0, 113, 227, 0.15); }
+}
+
+.cloud-label strong {
+  margin-left: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.field input[type="range"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  --track: linear-gradient(to right, var(--blue) var(--cloud), #dedee3 var(--cloud));
+}
+
+.field input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.field input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.field input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  margin-top: -6px;
+  height: 18px;
+  width: 18px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.field input[type="range"]::-moz-range-thumb {
+  height: 18px;
+  width: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+@media (forced-colors: active) {
+  .unit-picker { border-color: ButtonText; }
+  .field input[type="range"] { --track: ButtonText; }
+  .field input[type="range"]::-webkit-slider-thumb { background: Highlight; }
+  .field input[type="range"]::-moz-range-thumb { background: Highlight; }
 }
 
 .yield-row {
@@ -457,10 +545,9 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.yield-row input {
+.yield-row .field input[inputmode="decimal"] {
   width: 100%;
   padding: 8px 4px;
-  font-size: 14px;
 }
 
 .primary {
@@ -508,7 +595,7 @@ select:focus-visible {
   background: white;
   padding: 6px 10px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--label-size);
 }
 
 .choice button[aria-pressed="true"] {
@@ -532,7 +619,7 @@ select:focus-visible {
 .help,
 .note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--label-size);
   line-height: 1.4;
 }
 
@@ -553,7 +640,7 @@ select:focus-visible {
   border-radius: 12px;
   background: #fff4d6;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: var(--label-size);
 }
 
 .chart-heading {
@@ -575,7 +662,7 @@ select:focus-visible {
   background: white;
   padding: 6px 10px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--label-size);
   line-height: 1.2;
 }
 

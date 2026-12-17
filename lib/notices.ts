@@ -4,7 +4,9 @@ import { MAX_YIELD, type YieldUnit, yieldNumber } from "./yield-units";
 // Keep the existing English API contract. Translate at render time so visible notices
 // also change language when the user switches during a request.
 const notices: Record<string, [string, string]> = {
-  "Cloud cover must be between 0 and 25%.": ["La cobertura nubosa debe estar entre el 0 y el 25%.", "A cobertura de nuvens deve estar entre 0 e 25%."],
+  "Sign in to FieldYield and try again.": ["Inicia sesión en FieldYield e inténtalo de nuevo.", "Entre no FieldYield e tente novamente."],
+  "Open FieldYield with your signed-in account.": ["Abre FieldYield con tu cuenta de usuario.", "Abra o FieldYield com sua conta de usuário."],
+  "Cloud cover must be between 0% and 100%.": ["La cobertura nubosa debe estar entre el 0% y el 100%.", "A cobertura de nuvens deve estar entre 0% e 100%."],
   "The estimate could not be completed.": ["No se pudo completar la estimación.", "Não foi possível concluir a estimativa."],
   "The file could not be used.": ["No se pudo usar el archivo.", "Não foi possível usar o arquivo."],
   "No curve for this season.": ["No hay curva para este ciclo.", "Não há curva para esta safra."],

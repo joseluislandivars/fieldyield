@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/api-access";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { searchImagery } from "@/lib/imagery";
 import { catalogById } from "@/lib/catalog";
@@ -5,6 +6,8 @@ import { catalogById } from "@/lib/catalog";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  const denial = await guardApi(request, "imagery");
+  if (denial) return denial;
   let body: unknown;
   try {
     body = await request.json();
@@ -38,5 +41,5 @@ export async function POST(request: Request) {
     lat: (south + north) / 2,
     zoom: Number.isFinite(zoom) ? zoom : 12,
   }, cloud);
-  return Response.json(result, { headers: { "cache-control": "no-store" } });
+  return Response.json(result, { headers: { "cache-control": "private, no-store" } });
 }

@@ -14,7 +14,15 @@ npm test
 npm run dev
 ```
 
-Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield math. `npm run build` makes the production build.
+Open http://localhost:3457. To preview a production build locally, stop the development server and run `npm run build && npm run preview`.
+
+## API access
+
+Use `npm start` for hosted deployment. Keep Grok Build access private. Each API route requires a signed-in person and verifies Grok Build’s signed viewer token against the configured issuer and app ID. API keys and missing or invalid assertions are rejected. The hosting platform supplies `CURSOR_APP_ID` and `CURSOR_APP_IDENTITY_ISSUER`.
+
+Only `npm run dev` and `npm run preview` explicitly enable a simulated local viewer. Both bind to 127.0.0.1. Do not expose preview mode through a public proxy. Hosted identity settings disable this mode.
+
+Each viewer can run 8 estimates, 40 place searches, 20 imagery searches and 300 tile requests per rolling minute. Each route also limits total requests to four times its viewer quota. Limits are per server process and reset on restart. Use a shared store before scaling to multiple instances. A 429 response includes the wait time in seconds in `Retry-After`.
 
 ## How to use it
 
@@ -23,9 +31,9 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` checks the yield 
 3. Planting date is optional. A date you type is day 0 only for that year. Leave it blank to estimate the target year too. Days after planting are counted from each year's own planting date.
 4. Optionally list the years to include, such as `2025, 2023, 2021, 2019`. With a blank planting date, the latest listed year is the target and the others are earlier yield inputs. The current calendar year is not added. Leave both blank to use the current Chicago year and the five years before it. A typed planting date still sets the target year if that year is not in the list. A year you leave out is not downloaded and is not part of the field average. Harvested-yield boxes appear only for the earlier years.
 5. Leave the season at 150 days, or change the season length. **150 days is only a rough Texas cotton season.** Each included year runs from its planting date through that many days.
-6. Set the cloud-cover limit. The default and maximum are **25%**. That is the maximum cloud and shadow allowed over the field. Cloudy pixels are masked out, and a date above this limit is skipped. Planting-date estimates do not use this limit.
+6. Set the cloud-cover limit. The range is **0% to 100%**, with **25%** selected initially. The selected percentage sets the maximum cloud and shadow cover over the field. Cloudy pixels are masked out, and a date above this limit is skipped. Planting-date estimates do not use this limit.
 7. Choose **lbs/acre** (default), **kg/ha**, **@/ha**, or **qq/ha**. Calculations use lbs/acre throughout. One lb/acre equals 1.12085116 kg/ha. An arroba is 15 kg and a quintal is 100 kg. Switching units leaves the original values intact.
-8. Harvested yield starts from Texas NASS for that year, or from Field if you switch to it. A number you type replaces that year. One default is always selected.
+8. Harvested yield starts from Texas NASS for that year, or from Driscoll Field if you switch to it. A number you type replaces that year. One default is always selected.
 
 Each year without a typed date gets a planting date from Sentinel-2 MSAVI2. The result labels that year **Estimated (MSAVI2)**. If you typed a date and an earlier year cannot be estimated, that year uses the month and day you entered and is labeled **Fallback**. If the planting date is blank and a year cannot be estimated, it uses the median month and day of the years detected in that run, or April 1 when none are detected. February 29 uses February 28 in years that have no February 29. The year you typed is labeled **Entered**. When the target date was estimated or is a fallback, the page shows one line such as “Estimated planting date: Mar 24, 2025”.
 

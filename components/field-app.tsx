@@ -1,6 +1,6 @@
 "use client";
 
-import { FileUp, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
+import { ChevronDown, FileUp, Layers, Minus, Pentagon, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
@@ -381,9 +381,14 @@ export function FieldApp() {
           <input inputMode="numeric" value={seasonDays} onChange={(event) => setSeasonDays(event.target.value)} />
         </label>
         <label className="field">
-          {t.cloud} ({cloudPercent}%)
-          <input type="range" min={0} max={DEFAULT_CLOUD_PERCENT} value={cloudPercent} onChange={(event) => setCloudPercent(Number(event.target.value))} />
-          <span className="help">{t.mask}</span>
+          <span className="cloud-label">{t.cloud} <strong>{cloudPercent}%</strong></span>
+          <input
+            type="range" min={0} max={100} step={1} value={cloudPercent}
+            aria-label={t.cloud} aria-valuetext={`${cloudPercent}%`} aria-describedby="cloud-help"
+            style={{ ["--cloud" as string]: `${cloudPercent}%` }}
+            onChange={event => setCloudPercent(Number(event.target.value))}
+          />
+          <span id="cloud-help" className="help">{t.mask}</span>
         </label>
         <h2>{t.index}</h2>
         <div className="choice" role="group" aria-label={t.index}>
@@ -400,9 +405,14 @@ export function FieldApp() {
         </div>
         <label className="field unit-field">
           {t.unit}
-          <select value={unit} onChange={event => setUnit(event.target.value as YieldUnit)}>
-            {YIELD_UNITS.map(value => <option key={value} value={value}>{t.units[value]}</option>)}
-          </select>
+          <span className="unit-picker">
+            <span aria-hidden="true">{unit}</span>
+            <ChevronDown aria-hidden="true" size={16} />
+            <select aria-label={t.unit} title={t.units[unit]} value={unit}
+              onChange={event => setUnit(event.target.value as YieldUnit)}>
+              {YIELD_UNITS.map(value => <option key={value} value={value}>{t.units[value]}</option>)}
+            </select>
+          </span>
         </label>
         <h2>{t.harvested} ({unit})</h2>
         <div className="choice" role="group" aria-label={t.preset}>
@@ -470,7 +480,7 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
         </div>
       </div>
       <div className="stat">
-        <div className="stat-label">{t.average}</div>
+        <div className="stat-label">{indexLabel} · {t.average}</div>
         <div className="stat-value">
           {percent == null || through == null ? t.unavailable : fieldPercent(percent, t)}
         </div>
@@ -533,7 +543,7 @@ function SeasonTable({
             <th>{t.year}</th>
             <th>{t.season}</th>
             <th className="num">{t.clearDates}</th>
-            <th className="num">{t.fit}</th>
+            <th className="num">{t.fit} (R²)</th>
             <th className="num">{t.mean} {indexLabel}</th>
             <th className="num">{t.yield} ({unit})</th>
           </tr>
@@ -603,7 +613,10 @@ function YieldComparison({ comparison, unit, t }: { unit: YieldUnit; t: Labels; 
       <div className="stat-label">{t.history}</div>
       <div className="stat-value">{formatYield(comparison.averageLbsPerAcre, unit, t.locale)}</div>
       {gap == null || comparison.relation == null ? null : (
-        <p className="help">{comparison.relation === "about the same" ? t.same : `${formatYield(Math.abs(gap), unit, t.locale)} ${t[comparison.relation]}`}.</p>
+        <p className="help">
+          {comparison.relation === "about the same" ? t.similarYield :
+            t.gap.replace("{amount}", formatYield(Math.abs(gap), unit, t.locale)).replace("{direction}", t[comparison.relation])}
+        </p>
       )}
     </div>
   );
@@ -628,6 +641,7 @@ function CurveChart({
     t, unit, estimate,
   }), [estimate, seasonDays, indexLabel, t, unit]);
   const button = ndviDownloadButton(t);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const { width, height, left, top, plotRight, plotBottom, lineWidth, yTicks, xTicks, series, meanPoints, yLabel, xLabel } = chart;
   return (
     <>
@@ -637,12 +651,14 @@ function CurveChart({
           type={button.type}
           className={button.className}
           onClick={() => {
-            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t), ndviPngPixelSize(chart)).catch(() => undefined);
+            setDownloadFailed(false);
+            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t), ndviPngPixelSize(chart)).catch(() => setDownloadFailed(true));
           }}
         >
           {button.label}
         </button>
       </div>
+      {downloadFailed && <p role="alert" className="banner">{t.downloadFailed}</p>}
       <figure className="chart-block">
         <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t.chart.replace("{index}", indexLabel)}>
           {yTicks.map((tick) => (

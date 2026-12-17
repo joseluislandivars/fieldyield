@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 3457",
+    "dev": "FIELDYIELD_LOCAL_PREVIEW=1 next dev -H 127.0.0.1 -p 3457",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3457",
+    "preview": "FIELDYIELD_LOCAL_PREVIEW=1 npm start",
     "test": "vitest run",
     "postinstall": "node scripts/copy-map-worker.mjs"
   },
@@ -14,6 +15,7 @@
     "@cornerstonejs/codec-openjpeg": "^1.3.6",
     "@tmcw/togeojson": "^7.1.4",
     "geotiff": "^3.0.5",
+    "jose": "^6.3.1",
     "jszip": "^3.10.2",
     "lucide-react": "^1.93.0",
     "maplibre-gl": "^6.20.0",

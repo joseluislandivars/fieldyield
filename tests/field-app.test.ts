@@ -108,7 +108,7 @@ it("converts both presets, preserves edits through every unit, and sends canonic
   expect(sent.yields[1].lbsPerAcre).toBeNull();
   expect(sent.yieldDefault).toBe("driscoll_field");
   expect(sent.cloudPercent).toBe(25);
-  expect(get('input[type="range"]').getAttribute("max")).toBe("25");
+  expect(get('input[type="range"]').getAttribute("max")).toBe("100");
   expect(estimate.predictedLbsPerAcre).not.toBeNull();
   for (const [n, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${n + 1})`);
@@ -129,4 +129,19 @@ it("converts both presets, preserves edits through every unit, and sends canonic
     }
   }
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("fills the cloud track from 0% to 100% and keeps the current unit next to its label", () => {
+  const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+  expect(slider.value).toBe("25");
+  for (const value of ["0", "100", "39"]) {
+    fill(slider, value);
+    expect(slider.style.getPropertyValue("--cloud")).toBe(value + "%");
+    expect(slider.getAttribute("aria-valuetext")).toBe(value + "%");
+    expect(get(".cloud-label").textContent).toContain(value + "%");
+  }
+  for (const unit of YIELD_UNITS) {
+    select(unit);
+    expect(get(".unit-field .unit-picker span").textContent).toBe(unit);
+  }
 });
