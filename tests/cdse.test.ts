@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cdseConfigured, cdseReflectanceOffset, eodataObjectKey, processingBaseline, safeCdseDiagnostic } from "@/lib/cdse";
+import { cdseConfigured, cdseReflectanceOffset, eodataObjectKey, processingBaseline, safeCdseDiagnostic, unpackDecodedSamples } from "@/lib/cdse";
 import { notice } from "@/lib/notices";
 import { buildCroppedCodestream, readJp2Index, tilesForWindow, type SizInfo } from "@/lib/jp2";
 
@@ -87,6 +87,18 @@ describe("Copernicus read diagnostic", () => {
     expect(notice(text, "EN")).toBe(text);
     expect(notice(text, "ES")).toContain("decoder; stage decoder-load; band B02");
     expect(notice(text, "ES")).not.toContain("claves");
+  });
+});
+
+describe("Copernicus sample unpacking", () => {
+  it("unpacks 15-bit and other 9 to 16 bit samples as 16-bit values", () => {
+    const bytes = Uint8Array.of(0x34, 0x12, 0xff, 0x7f);
+    for (const bits of [9, 15, 16]) {
+      const samples = unpackDecodedSamples(bytes, 2, bits, false);
+      expect(Array.from(samples ?? [])).toEqual([0x1234, 0x7fff]);
+    }
+    expect(unpackDecodedSamples(bytes, 2, 7, false)).toBeNull();
+    expect(unpackDecodedSamples(bytes, 2, 17, false)).toBeNull();
   });
 });
 

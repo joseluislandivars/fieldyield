@@ -531,22 +531,38 @@ async function decodeUint16(codestream: Uint8Array, width: number, height: numbe
     if (info.width !== width || info.height !== height || info.componentCount !== 1) {
       throw readFailure("decoder-decode", band, "frame-mismatch");
     }
-    if (info.bitsPerSample !== 16 && info.bitsPerSample !== 8) {
+    if (!Number.isInteger(info.bitsPerSample) || info.bitsPerSample < 8 || info.bitsPerSample > 16) {
       throw readFailure("decoder-decode", band, "unsupported-sample-size");
     }
     const bytes = decoder.getDecodedBuffer();
-    const count = width * height;
-    if (info.bitsPerSample === 8 && bytes.length >= count && bytes.length < count * 2) return bytes.subarray(0, count);
-    if (bytes.length < count * 2) throw readFailure("decoder-decode", band, "decoded-buffer-short");
-    const samples = info.isSigned ? new Int16Array(count) : new Uint16Array(count);
-    for (let index = 0; index < count; index += 1) {
-      const value = bytes[index * 2] | (bytes[index * 2 + 1] << 8);
-      samples[index] = info.isSigned && value >= 0x8000 ? value - 0x10000 : value;
-    }
+    const samples = unpackDecodedSamples(bytes, width * height, info.bitsPerSample, Boolean(info.isSigned));
+    if (!samples) throw readFailure("decoder-decode", band, "decoded-buffer-short");
     return samples;
   } finally {
     decoder.delete();
   }
+}
+
+/** Copernicus JP2 uses 8 to 16 bits. Precisions from 9 to 16, including Sentinel-2 15-bit, unpack as 16-bit samples. */
+export function unpackDecodedSamples(
+  bytes: ArrayLike<number>,
+  count: number,
+  bitsPerSample: number,
+  signed: boolean,
+): ArrayLike<number> | null {
+  if (!Number.isInteger(bitsPerSample) || bitsPerSample < 8 || bitsPerSample > 16 || count < 1) return null;
+  if (bitsPerSample === 8 && bytes.length >= count && bytes.length < count * 2) {
+    const samples = new Uint8Array(count);
+    for (let index = 0; index < count; index += 1) samples[index] = Number(bytes[index]);
+    return samples;
+  }
+  if (bytes.length < count * 2) return null;
+  const samples = signed ? new Int16Array(count) : new Uint16Array(count);
+  for (let index = 0; index < count; index += 1) {
+    const value = Number(bytes[index * 2]) | (Number(bytes[index * 2 + 1]) << 8);
+    samples[index] = signed && value >= 0x8000 ? value - 0x10000 : value;
+  }
+  return samples;
 }
 
 let jpegPromise: ReturnType<typeof loadOpenJpeg> | null = null;

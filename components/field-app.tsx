@@ -167,6 +167,7 @@ export function FieldApp() {
       const decoder = new TextDecoder();
       let buffer = "";
       let failed = false;
+      let finished = false;
       while (!failed) {
         const chunk = await reader.read();
         if (chunk.done) break;
@@ -181,13 +182,16 @@ export function FieldApp() {
           if (event.type === "error") {
             setError(event.error ?? "The estimate did not finish.");
             failed = true;
+            finished = true;
           }
           if (event.type === "result") {
             setProgress(100);
             setCompleted({ request, payload: event });
+            finished = true;
           }
         }
       }
+      if (!finished) setError("The estimate did not finish.");
     } catch {
       setError("The estimate did not finish. Check the connection and try again.");
     } finally {

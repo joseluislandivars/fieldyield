@@ -261,6 +261,17 @@ it("shows reliability in all languages and hides outdated results until inputs m
   expect(document.querySelector(".chart-download")).toBeNull();
 });
 
+it("shows an error when the estimate stream ends without a result", async () => {
+  vi.stubGlobal("fetch", async () => new Response(
+    JSON.stringify({ type: "progress", percent: 30 }) + "\n",
+    { headers: { "content-type": "application/x-ndjson" } },
+  ));
+  click("#draw");
+  await act(async () => get(".primary").click());
+  expect(get(".banner").textContent).toBe("The estimate did not finish.");
+  expect(document.querySelector(".stat-value")?.textContent).toContain("—");
+});
+
 it("flags a streamed estimate if inputs changed before the response arrived", async () => {
   let resolve!: (response: Response) => void;
   vi.stubGlobal("fetch", () => new Promise<Response>(done => { resolve = done; }));
