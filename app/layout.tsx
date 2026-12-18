@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "FieldYield",
-  description: "Estimate yield from Sentinel-2 imagery and past harvests. Tested only on cotton. Method by Dr. Juan A. Landivar.",
+  description: "Estimate yield from Sentinel-2 imagery and past harvests. Tested only on cotton.",
 };
 
 export const viewport: Viewport = {

@@ -75,7 +75,7 @@ export function FieldApp() {
   const t = messages[lang];
   useEffect(() => {
     document.documentElement.lang = t.locale;
-    document.querySelector('meta[name="description"]')?.setAttribute("content", `${t.estimate} · Sentinel-2. ${t.credit}`);
+    document.querySelector('meta[name="description"]')?.setAttribute("content", `${t.estimate} · Sentinel-2.`);
   }, [t]);
   const mapApi = useRef<MapApi | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -296,7 +296,6 @@ export function FieldApp() {
       <div className="sheet-frame">
       <section className="results-sheet" aria-label={t.estimate}>
         <h1>{t.estimate}</h1>
-        <p className="help">{t.credit}</p>
         <details className="crop-guide help">
           <summary>{t.cropScope}</summary>
           <p>{t.cropGuide}</p>

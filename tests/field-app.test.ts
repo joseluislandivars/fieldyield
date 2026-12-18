@@ -71,6 +71,9 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(document.documentElement.lang).toBe(t.locale);
     expect(get(".search-pill input").getAttribute("placeholder")).toBe(t.search);
     expect(get("h1").textContent).toBe(t.estimate);
+    expect(document.body.textContent).not.toContain("Dr. Juan A. Landivar");
+    expect(document.querySelector('meta[name="description"]')?.getAttribute("content") ?? "").not.toContain("Landivar");
+    expect(get(".crop-guide summary").textContent).toBe(t.cropScope);
     expect(get("#cotton-defaults").textContent).toBe(t.cottonDefaults);
     expect(t.cottonDefaults).toContain("Texas");
     expect(Array.from(document.querySelectorAll(".choice[aria-describedby='cotton-defaults'] button"), button => button.textContent)).toEqual([t.texas_nass, t.driscoll_field]);
