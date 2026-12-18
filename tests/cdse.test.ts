@@ -6,7 +6,7 @@ import { buildCroppedCodestream, readJp2Index, tilesForWindow, type SizInfo } fr
 const RED_KEY = "Sentinel-2/MSI/L2A_N0500/2022/03/22/S2A_MSIL2A_20220322T170001_N0510_R069_T14RPR_20240526T014726.SAFE/GRANULE/L2A_T14RPR_A035244_20220322T170817/IMG_DATA/R10m/T14RPR_20220322T170001_B04_10m.jp2";
 
 describe("Copernicus keys", () => {
-  it("stays on Earth Search until both keys are set", () => {
+  it("keeps Copernicus fallback unavailable until both keys are set", () => {
     const previousAccess = process.env.CDSE_S3_ACCESS_KEY;
     const previousSecret = process.env.CDSE_S3_SECRET_KEY;
     try {

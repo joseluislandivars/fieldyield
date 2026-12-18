@@ -32,7 +32,10 @@ import type { Observation } from "@/lib/yield";
 const SCALE = 0.0001;
 const SCENE_CONCURRENCY = 6;
 const PLANTING_YEAR_CONCURRENCY = 2;
-const SCENE_TIMEOUT_MS = 25_000;
+/** Earth Search COG window reads. */
+export const EARTH_SCENE_TIMEOUT_MS = 25_000;
+/** Copernicus .jp2 fetch and decode for one scene, including several band reads. */
+export const COPERNICUS_SCENE_TIMEOUT_MS = 120_000;
 const FIELD_SAMPLE_LONG_SIDE = 400;
 const CLEAR_SCL = new Set([2, 4, 5, 6, 7]);
 
@@ -182,6 +185,20 @@ export type SeasonFetch = {
   note: string | null;
 };
 
+/** Earth Search missed the season when the catalog failed, returned no scenes, or produced no field observations. */
+export function earthSearchMissedSeason(input: { searchFailed: boolean; sceneCount: number; observationCount: number }): boolean {
+  return input.searchFailed || input.sceneCount === 0 || input.observationCount === 0;
+}
+
+/** A planting year is missed when Earth Search fails, returns no scenes, or every scene read fails. */
+export function earthSearchMissedPlanting(input: { searchFailed: boolean; sceneCount: number; sampleCount: number }): boolean {
+  return input.searchFailed || input.sceneCount === 0 || input.sampleCount === 0;
+}
+
+function sceneTimeoutMs(scene: { grid?: SceneGrid }): number {
+  return scene.grid ? COPERNICUS_SCENE_TIMEOUT_MS : EARTH_SCENE_TIMEOUT_MS;
+}
+
 export type SeasonProgress = (update: { year: number; stage: "planting-search" | "planting-estimate" | "scenes" }) => void;
 
 export async function fetchSeasonObservations(
@@ -192,62 +209,96 @@ export async function fetchSeasonObservations(
   onProgress?: SeasonProgress,
   index: VegetationIndex = DEFAULT_VEGETATION_INDEX,
 ): Promise<SeasonFetch> {
-  const useCdse = cdseConfigured();
   try {
-    const scenes = await searchScenes(window, ring, cloudPercent, useCdse, index);
-    if (scenes.length === 0) {
-      return { observations: [], upstreamError: false, note: null };
-    }
-    const span = daysBetween(window.start, window.end);
-    const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
-      try {
-        const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache, index), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
-        if (!zonal) return { status: "fail" as const, detail: safeCdseDiagnostic({ name: "Error", message: "empty-scene-read" }, "scene-read", "unknown") };
-        if (zonal.status !== "ok") return { status: "drop" as const };
-        const day = daysBetween(window.start, scene.date);
-        if (day < 0 || day > span) return { status: "drop" as const };
-        return { status: "ok" as const, day, ndvi: zonal.mean, fieldCloudPercent: zonal.fieldCloudPercent, collection: scene.collection, cloud: scene.cloud };
-      } catch (error) {
-        if (error instanceof UserError) throw error;
-        return { status: "fail" as const, detail: safeCdseDiagnostic(error, "scene-read", "unknown") };
-      }
+    const earth = await readSeasonSource(window, ring, cloudPercent, cache, index, false);
+    const missed = earthSearchMissedSeason({
+      searchFailed: earth.searchFailed,
+      sceneCount: earth.sceneCount,
+      observationCount: earth.observations.length,
     });
-    const byDay = new Map<number, { ndvi: number; fieldCloudPercent: number; collection: YieldCollection; cloud: number }>();
-    let failures = 0;
-    let failureDetail: string | null = null;
-    for (const read of reads) {
-      if (read.status === "fail") {
-        failures += 1;
-        if (!failureDetail && "detail" in read && read.detail) failureDetail = read.detail;
-        continue;
-      }
-      if (read.status !== "ok") continue;
-      const current = byDay.get(read.day);
-      if (!current || preferYieldScene(
-        { collection: read.collection, fieldCloudPercent: read.fieldCloudPercent, tileCloudPercent: read.cloud },
-        { collection: current.collection, fieldCloudPercent: current.fieldCloudPercent, tileCloudPercent: current.cloud },
-      )) {
-        byDay.set(read.day, { ndvi: read.ndvi, fieldCloudPercent: read.fieldCloudPercent, collection: read.collection, cloud: read.cloud });
-      }
-    }
-    const observations = [...byDay.entries()]
-      .map(([day, value]) => ({ day, ndvi: value.ndvi }))
-      .sort((a, b) => a.day - b.day);
-    if (useCdse && observations.length === 0) {
-      const detail = failureDetail ? ` ${failureDetail}` : "";
-      throw new UserError(`Copernicus scenes were found, but the field pixels could not be read.${detail}`);
-    }
-    return {
-      observations,
-      upstreamError: observations.length === 0 && failures === scenes.length,
-      note: failures > 0 ? `${failures} clear dates could not be read and were skipped.` : null,
-    };
+    if (!missed || !cdseConfigured()) return seasonResult(earth);
+    return seasonResult(await readSeasonSource(window, ring, cloudPercent, cache, index, true));
   } catch (error) {
     if (error instanceof UserError) throw error;
     return { observations: [], upstreamError: true, note: "The satellite catalog did not respond." };
   } finally {
     onProgress?.({ year: window.year, stage: "scenes" });
   }
+}
+
+type SeasonRead = SeasonFetch & { searchFailed: boolean; sceneCount: number };
+
+function seasonResult(read: SeasonRead): SeasonFetch {
+  return { observations: read.observations, upstreamError: read.upstreamError, note: read.note };
+}
+
+async function readSeasonSource(
+  window: SeasonWindow,
+  ring: LngLat[],
+  cloudPercent: number,
+  cache: SceneCache | undefined,
+  index: VegetationIndex,
+  useCdse: boolean,
+): Promise<SeasonRead> {
+  let scenes: Scene[];
+  try {
+    scenes = await searchScenes(window, ring, cloudPercent, useCdse, index);
+  } catch (error) {
+    if (error instanceof UserError) throw error;
+    if (!useCdse) {
+      return { observations: [], upstreamError: true, note: "The satellite catalog did not respond.", searchFailed: true, sceneCount: 0 };
+    }
+    throw error;
+  }
+  if (scenes.length === 0) {
+    return { observations: [], upstreamError: false, note: null, searchFailed: false, sceneCount: 0 };
+  }
+  const span = daysBetween(window.start, window.end);
+  const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
+    try {
+      const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache, index), sceneTimeoutMs(scene));
+      if (!zonal) return { status: "fail" as const, detail: safeCdseDiagnostic({ name: "Error", message: "empty-scene-read" }, "scene-read", "unknown") };
+      if (zonal.status !== "ok") return { status: "drop" as const };
+      const day = daysBetween(window.start, scene.date);
+      if (day < 0 || day > span) return { status: "drop" as const };
+      return { status: "ok" as const, day, ndvi: zonal.mean, fieldCloudPercent: zonal.fieldCloudPercent, collection: scene.collection, cloud: scene.cloud };
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      return { status: "fail" as const, detail: safeCdseDiagnostic(error, "scene-read", "unknown") };
+    }
+  });
+  const byDay = new Map<number, { ndvi: number; fieldCloudPercent: number; collection: YieldCollection; cloud: number }>();
+  let failures = 0;
+  let failureDetail: string | null = null;
+  for (const read of reads) {
+    if (read.status === "fail") {
+      failures += 1;
+      if (!failureDetail && "detail" in read && read.detail) failureDetail = read.detail;
+      continue;
+    }
+    if (read.status !== "ok") continue;
+    const current = byDay.get(read.day);
+    if (!current || preferYieldScene(
+      { collection: read.collection, fieldCloudPercent: read.fieldCloudPercent, tileCloudPercent: read.cloud },
+      { collection: current.collection, fieldCloudPercent: current.fieldCloudPercent, tileCloudPercent: current.cloud },
+    )) {
+      byDay.set(read.day, { ndvi: read.ndvi, fieldCloudPercent: read.fieldCloudPercent, collection: read.collection, cloud: read.cloud });
+    }
+  }
+  const observations = [...byDay.entries()]
+    .map(([day, value]) => ({ day, ndvi: value.ndvi }))
+    .sort((a, b) => a.day - b.day);
+  if (useCdse && observations.length === 0) {
+    const detail = failureDetail ? ` ${failureDetail}` : "";
+    throw new UserError(`Copernicus scenes were found, but the field pixels could not be read.${detail}`);
+  }
+  return {
+    observations,
+    upstreamError: observations.length === 0 && failures === scenes.length,
+    note: failures > 0 ? `${failures} clear dates could not be read and were skipped.` : null,
+    searchFailed: false,
+    sceneCount: scenes.length,
+  };
 }
 
 export async function resolvePlantingDates(
@@ -284,20 +335,16 @@ async function detectYear(
   let searched = false;
   let estimated = false;
   try {
-    const scenes = await searchPlantingScenes(year, ring);
+    const earth = await searchPlantingScenes(year, ring, false);
+    let scenes = earth.scenes;
+    let samples = earth.searchFailed ? [] : await readPlantingSamples(scenes, ring, buffer, cache);
+    if (earthSearchMissedPlanting({ searchFailed: earth.searchFailed, sceneCount: scenes.length, sampleCount: samples.length }) && cdseConfigured()) {
+      const fallback = await searchPlantingScenes(year, ring, true);
+      scenes = fallback.scenes;
+      samples = fallback.searchFailed ? [] : await readPlantingSamples(scenes, ring, buffer, cache);
+    }
     searched = true;
     onProgress?.({ year, stage: "planting-search" });
-    const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
-      try {
-        const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
-        if (!stats?.msavi) return null;
-        return { date: scene.date, msavi2: stats.msavi.median };
-      } catch (error) {
-        if (error instanceof UserError) throw error;
-        return null;
-      }
-    });
-    const samples = reads.filter((row): row is MsaviSample => row != null);
     const date = detectPlantingDate(year, samples);
     estimated = true;
     onProgress?.({ year, stage: "planting-estimate" });
@@ -308,19 +355,44 @@ async function detectYear(
   }
 }
 
-async function searchPlantingScenes(year: number, ring: LngLat[]): Promise<PlantingScene[]> {
+async function readPlantingSamples(
+  scenes: PlantingScene[],
+  ring: LngLat[],
+  buffer: LngLat[],
+  cache: SceneCache,
+): Promise<MsaviSample[]> {
+  const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
+    try {
+      const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), sceneTimeoutMs(scene));
+      if (!stats?.msavi) return null;
+      return { date: scene.date, msavi2: stats.msavi.median };
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      return null;
+    }
+  });
+  return reads.filter((row): row is MsaviSample => row != null);
+}
+
+async function searchPlantingScenes(year: number, ring: LngLat[], useCdse: boolean): Promise<{ scenes: PlantingScene[]; searchFailed: boolean }> {
   const span = plantingSearchWindow(year);
-  if (!span) return [];
-  if (cdseConfigured()) {
-    const scenes = await searchCdsePlantingScenes(span, ring, PLANTING_CLOUD_CAP);
-    return scenes.map((scene) => ({ ...scene, baseline: 0, processed: "" }));
+  if (!span) return { scenes: [], searchFailed: false };
+  try {
+    if (useCdse) {
+      const scenes = await searchCdsePlantingScenes(span, ring, PLANTING_CLOUD_CAP);
+      return { scenes: scenes.map((scene) => ({ ...scene, baseline: 0, processed: "" })), searchFailed: false };
+    }
+    const [collection1, legacy] = await Promise.all([
+      searchEarthPlanting("sentinel-2-c1-l2a", span, ring).catch(() => null),
+      searchEarthPlanting("sentinel-2-l2a", span, ring).catch(() => null),
+    ]);
+    if (!collection1 && !legacy) return { scenes: [], searchFailed: true };
+    return { scenes: keepNewestBaseline([...(legacy ?? []), ...(collection1 ?? [])]), searchFailed: false };
+  } catch (error) {
+    if (error instanceof UserError) throw error;
+    if (!useCdse) return { scenes: [], searchFailed: true };
+    throw error;
   }
-  const [collection1, legacy] = await Promise.all([
-    searchEarthPlanting("sentinel-2-c1-l2a", span, ring).catch(() => null),
-    searchEarthPlanting("sentinel-2-l2a", span, ring).catch(() => null),
-  ]);
-  if (!collection1 && !legacy) throw new Error("stac");
-  return keepNewestBaseline([...(legacy ?? []), ...(collection1 ?? [])]);
 }
 
 async function searchEarthPlanting(
