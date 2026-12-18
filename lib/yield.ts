@@ -303,7 +303,11 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
   const failedYears = priors.filter((curve) => !curve.ok).map((curve) => curve.year);
   const fittedPriors = priors.filter((curve) => curve.ok);
 
-  const series = grid.map((day) => ratioAt(day, current, fittedPriors));
+  const series = grid.map((day) => comparisonAt(day, current, fittedPriors));
+  // The fitted tails can be arbitrarily close to zero. Scale the cutoff to
+  // the historical curve because the five indices have different ranges.
+  const historicalPeak = Math.max(0, ...series.map(point => point.earlierMeanNdvi ?? 0));
+  const minimumBaseline = Math.max(0.001, 0.05 * historicalPeak);
   const lastObservationDay = current?.lastObservationDay ?? null;
   const limit = Math.min(
     seasonDays,
@@ -311,13 +315,18 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     lastObservationDay ?? -1,
   );
   let percentThroughDay: number | null = null;
+  const used: number[] = [];
   for (const point of series) {
-    if (point.day <= limit && point.ratio != null) percentThroughDay = point.day;
+    const { currentNdvi, earlierMeanNdvi } = point;
+    if (currentNdvi == null || currentNdvi <= 0 || earlierMeanNdvi == null || earlierMeanNdvi < minimumBaseline) continue;
+    const ratio = currentNdvi / earlierMeanNdvi;
+    if (!Number.isFinite(ratio)) continue;
+    point.ratio = ratio;
+    if (point.day > limit) continue;
+    point.includedInPercent = true;
+    percentThroughDay = point.day;
+    used.push(ratio);
   }
-  for (const point of series) {
-    point.includedInPercent = percentThroughDay != null && point.day <= percentThroughDay && point.ratio != null;
-  }
-  const used = series.filter((point) => point.includedInPercent).map((point) => point.ratio as number);
   const ratioMean = average(used);
   const percent = ratioMean == null ? null : (ratioMean - 1) * 100;
 
@@ -330,7 +339,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     } else if (input.todayDaysAfterPlanting < 0) {
       percentUnavailable = "Planting date is still ahead.";
     } else {
-      percentUnavailable = "No clear days to compare.";
+      percentUnavailable = "The index is too low for a reliable percentage comparison.";
     }
   }
 
@@ -463,22 +472,18 @@ function fitSeason(season: SeasonInput, grid: number[], index: VegetationIndex):
   };
 }
 
-function ratioAt(day: number, current: SeasonCurve | null, priors: SeasonCurve[]): RatioPoint {
+function comparisonAt(day: number, current: SeasonCurve | null, priors: SeasonCurve[]): RatioPoint {
   const currentNdvi = current?.ok ? (current.grid.find((point) => point.day === day)?.ndvi ?? null) : null;
   const earlierValues = priors
     .map((curve) => curve.grid.find((point) => point.day === day)?.ndvi ?? null)
     .filter((value): value is number => value != null && Number.isFinite(value) && value >= 0);
   const earlierMeanNdvi = average(earlierValues);
-  const ratio =
-    currentNdvi == null || currentNdvi <= 0 || earlierMeanNdvi == null || earlierMeanNdvi <= 0
-      ? null
-      : currentNdvi / earlierMeanNdvi;
   return {
     day,
     currentNdvi,
     earlierMeanNdvi,
     earlierSeasonsUsed: earlierValues.length,
-    ratio: ratio != null && Number.isFinite(ratio) ? ratio : null,
+    ratio: null,
     includedInPercent: false,
   };
 }

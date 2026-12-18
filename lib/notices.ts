@@ -14,6 +14,10 @@ const notices: Record<string, [string, string]> = {
   "No earlier season.": ["No hay ciclos anteriores.", "Não há safras anteriores."],
   "No earlier curve.": ["No hay curvas anteriores.", "Não há curvas anteriores."],
   "Planting date is still ahead.": ["La fecha de siembra aún no ha llegado.", "A data de plantio ainda não chegou."],
+  "The index is too low for a reliable percentage comparison.": [
+    "El índice es demasiado bajo para calcular una diferencia porcentual fiable.",
+    "O índice é muito baixo para calcular uma diferença percentual confiável.",
+  ],
   "No clear days to compare.": ["No hay días despejados para comparar.", "Não há dias sem nuvens para comparar."],
   "Draw the field on the map first.": ["Primero dibuja la parcela en el mapa.", "Primeiro desenhe o talhão no mapa."],
   "Draw a field on the map first.": ["Primero dibuja la parcela en el mapa.", "Primeiro desenhe o talhão no mapa."],

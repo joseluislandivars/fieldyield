@@ -28,7 +28,9 @@ Both charts use simulated observations and the same three past harvests. Blue sh
 
 In the NDVI example, the curve peaks near 0.83, but its **seasonal average is 0.4942**. The line fitted to the three prior harvests gives **2,228.15 × 0.4942 + 152.81 ≈ 1,254 lbs/acre**.
 
-**Midseason forecasts** project the curve beyond the latest usable image. The index comparison with earlier seasons uses only five-day intervals through that image. The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
+**Midseason forecasts** project the curve beyond the latest usable image. The index comparison with earlier seasons uses only five-day intervals through that image. To avoid dividing by near-zero values, FieldYield skips percentage comparisons when the historical mean is below 5% of its seasonal peak or below 0.001. These dates still count toward the yield model.
+
+The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
 
 ## Display and export
 

@@ -33,6 +33,8 @@ import {
   type Observation,
   type SeasonInput,
 } from "@/lib/yield";
+import { logNormalNdvi } from "@/lib/log-normal";
+import { VEGETATION_INDEXES } from "@/lib/vegetation";
 import * as yieldMath from "@/lib/yield";
 
 describe("2019 R Avg", () => {
@@ -337,6 +339,38 @@ describe("season curve", () => {
 });
 
 describe("field average percent", () => {
+  it.each(VEGETATION_INDEXES)("omits unstable ratios but preserves modeled %s values and the yield fit", (vegetationIndex) => {
+    const observations = (peak: number, width: number) => fiveDayGrid(150).map(day => ({
+      day, ndvi: logNormalNdvi(day, peak, 90, width),
+    }));
+    const input = {
+      seasonDays: 150, vegetationIndex,
+      harvestedYieldsLbsPerAcre: [{ year: 2020, lbsPerAcre: 800 }, { year: 2022, lbsPerAcre: 1200 }],
+      seasons: [
+        { year: 2024, kind: "current", observations: observations(0.55, 0.35) },
+        { year: 2022, kind: "prior", observations: observations(0.8, 0.25) },
+        { year: 2020, kind: "prior", observations: observations(0.4, 0.25) },
+      ] satisfies SeasonInput[],
+    };
+    const early = estimateFromObservations({ ...input, todayDaysAfterPlanting: 15 });
+    const full = estimateFromObservations({ ...input, todayDaysAfterPlanting: 150 });
+    const tail = full.series.find(point => point.day === 15)!;
+    expect(tail.currentNdvi! / tail.earlierMeanNdvi!).toBeGreaterThan(10000);
+    expect(tail.ratio).toBeNull();
+    expect(tail.includedInPercent).toBe(false);
+    expect(early.percent).toBeNull();
+    expect(early.percentThroughDay).toBeNull();
+    expect(early.percentUnavailable).toMatch(/too low/);
+    // Day 45 is above 0.001, but still below 5% of the historical peak.
+    expect(full.series.find(point => point.day === 45)?.ratio).toBeNull();
+    expect(full.series.find(point => point.day === 90)?.ratio).toBeCloseTo(0.55 / 0.6, 4);
+    const valid = full.series.filter(point => point.earlierMeanNdvi! >= 0.03);
+    expect(full.percent).toBeCloseTo(100 * (average(valid.map(p => p.currentNdvi! / p.earlierMeanNdvi!))! - 1), 6);
+    expect(full.currentRAvg).toBeCloseTo(average(full.curves[0].grid.map(p => p.ndvi!))!, 9);
+    expect(full.predictedLbsPerAcre).not.toBeNull();
+    expect(early.predictedLbsPerAcre).toBe(full.predictedLbsPerAcre);
+  });
+
   it("is the mean NDVI ratio through the latest usable day, not R Avg, and does not need yields", () => {
     const withYields = runFlat({ current: 0.55, prior: 0.5, today: 35, lastDay: 30, yields: [] });
     const withNumbers = runFlat({
