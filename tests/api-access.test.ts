@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiGuard } from "@/lib/api-access";
-import { POST as yieldPost } from "@/app/api/yield/route";
+import { POST as yieldPost, maxDuration } from "@/app/api/yield/route";
 import { POST as searchPost } from "@/app/api/imagery/search/route";
 import { GET as geocode } from "@/app/api/geocode/route";
 import { GET as tile } from "@/app/api/imagery/tiles/[z]/[x]/[y]/route";
@@ -280,5 +280,9 @@ describe("public browser access", () => {
     expect(db.mock.calls.map(call => call[1])).toEqual([
       ["yield", expect.any(Buffer), 8], ["imagery", expect.any(Buffer), 20], ["tile", expect.any(Buffer), 300],
     ]);
+  });
+
+  it("lets a multi-year yield run last 300 seconds", () => {
+    expect(maxDuration).toBe(300);
   });
 });

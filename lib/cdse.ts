@@ -20,6 +20,8 @@ const HEADER_BYTES = 262_144;
 const HEADER_LIMIT = 2_097_152;
 const MAX_OBJECT_BYTES = 180_000_000;
 const READ_LIMIT = 4;
+const S3_CONNECTION_LIMIT = 4;
+const BAND_CACHE_LIMIT = 64;
 
 const BAND_LABEL: Record<string, string> = {
   blue: "B02",
@@ -227,14 +229,7 @@ export async function readCdseFieldSamples(
     throw new UserError("Copernicus pixel reads need the read-only S3 keys CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY.");
   }
   return withReadSlot(async () => {
-    const client = new S3Client({
-      region: "default",
-      endpoint: CDSE_S3_ENDPOINT,
-      forcePathStyle: true,
-      credentials: keys,
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-    });
+    const client = sharedS3Client(keys);
     const projected = projectRing(ring, scene.grid.epsg);
     const window = pixelWindow(scene.grid, projected);
     if (!window) return { samples: [], hasScl: Boolean(scene.scl && scene.sclGrid) };
@@ -356,14 +351,7 @@ export async function readCdseSceneStats(scene: CdseScene, ring: LngLat[], buffe
     throw new UserError("Copernicus pixel reads need the read-only S3 keys CDSE_S3_ACCESS_KEY and CDSE_S3_SECRET_KEY.");
   }
   return withReadSlot(async () => {
-    const client = new S3Client({
-      region: "default",
-      endpoint: CDSE_S3_ENDPOINT,
-      forcePathStyle: true,
-      credentials: keys,
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-    });
+    const client = sharedS3Client(keys);
     const projected = projectRing(ring, scene.grid.epsg);
     const window = pixelWindow(scene.grid, projected);
     if (!window) return null;
@@ -390,12 +378,37 @@ export async function readCdseSceneStats(scene: CdseScene, ring: LngLat[], buffe
 
 type PixelWindow = { left: number; top: number; right: number; bottom: number };
 
+type LoadedBand = { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number };
+
+const bandLoads = new Map<string, Promise<LoadedBand | null>>();
+
 async function readBand(
   client: S3Client,
   href: string,
   window: PixelWindow,
   band: string,
-): Promise<{ samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null> {
+): Promise<LoadedBand | null> {
+  const cacheKey = `${href}|${window.left}|${window.top}|${window.right}|${window.bottom}`;
+  const cached = bandLoads.get(cacheKey);
+  if (cached) return cached;
+  const pending = readBandUncached(client, href, window, band).catch((error: unknown) => {
+    bandLoads.delete(cacheKey);
+    throw error;
+  });
+  bandLoads.set(cacheKey, pending);
+  if (bandLoads.size > BAND_CACHE_LIMIT) {
+    const oldest = bandLoads.keys().next().value;
+    if (oldest && oldest !== cacheKey) bandLoads.delete(oldest);
+  }
+  return pending;
+}
+
+async function readBandUncached(
+  client: S3Client,
+  href: string,
+  window: PixelWindow,
+  band: string,
+): Promise<LoadedBand | null> {
   const key = eodataObjectKey(href);
   if (!key) throw readFailure("asset", band, "bad-object-key");
   let prefix: Uint8Array;
@@ -489,19 +502,23 @@ function mergeRanges(parts: TilePart[]): { start: number; end: number; parts: Ti
 }
 
 async function getRange(client: S3Client, key: string, start: number, end: number): Promise<Uint8Array> {
-  const response = await client.send(new GetObjectCommand({
-    Bucket: CDSE_S3_BUCKET,
-    Key: key,
-    Range: `bytes=${start}-${end}`,
-  }), { abortSignal: AbortSignal.timeout(20_000) });
-  return readBody(response.Body, end - start + 1);
+  return withS3Slot(async () => {
+    const response = await client.send(new GetObjectCommand({
+      Bucket: CDSE_S3_BUCKET,
+      Key: key,
+      Range: `bytes=${start}-${end}`,
+    }), { abortSignal: AbortSignal.timeout(20_000) });
+    return readBody(response.Body, end - start + 1);
+  });
 }
 
 async function getObject(client: S3Client, key: string): Promise<Uint8Array> {
-  const response = await client.send(new GetObjectCommand({ Bucket: CDSE_S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(40_000) });
-  const size = Number(response.ContentLength ?? 0);
-  if (size > MAX_OBJECT_BYTES) throw Object.assign(new Error("object-too-large"), { code: "object-too-large" });
-  return readBody(response.Body, size || MAX_OBJECT_BYTES);
+  return withS3Slot(async () => {
+    const response = await client.send(new GetObjectCommand({ Bucket: CDSE_S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(40_000) });
+    const size = Number(response.ContentLength ?? 0);
+    if (size > MAX_OBJECT_BYTES) throw Object.assign(new Error("object-too-large"), { code: "object-too-large" });
+    return readBody(response.Body, size || MAX_OBJECT_BYTES);
+  });
 }
 
 async function readBody(body: unknown, maxBytes: number): Promise<Uint8Array> {
@@ -745,6 +762,24 @@ function rasterOffset(asset: StacAsset): number | null {
   return typeof asset["raster:offset"] === "number" ? asset["raster:offset"] : null;
 }
 
+let sharedClient: S3Client | null = null;
+let sharedAccessKeyId = "";
+
+function sharedS3Client(keys: { accessKeyId: string; secretAccessKey: string }): S3Client {
+  if (!sharedClient || sharedAccessKeyId !== keys.accessKeyId) {
+    sharedClient = new S3Client({
+      region: "default",
+      endpoint: CDSE_S3_ENDPOINT,
+      forcePathStyle: true,
+      credentials: keys,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+    sharedAccessKeyId = keys.accessKeyId;
+  }
+  return sharedClient;
+}
+
 function credentials(): { accessKeyId: string; secretAccessKey: string } | null {
   const accessKeyId = secret(process.env.CDSE_S3_ACCESS_KEY);
   const secretAccessKey = secret(process.env.CDSE_S3_SECRET_KEY);
@@ -867,18 +902,34 @@ function clamp(value: number, min: number, max: number): number {
 
 let running = 0;
 const waiting: Array<() => void> = [];
+let s3Running = 0;
+const s3Waiting: Array<() => void> = [];
 
 function withReadSlot<T>(task: () => Promise<T>): Promise<T> {
+  return withSlot(task, () => running, (value) => { running = value; }, waiting, READ_LIMIT);
+}
+
+function withS3Slot<T>(task: () => Promise<T>): Promise<T> {
+  return withSlot(task, () => s3Running, (value) => { s3Running = value; }, s3Waiting, S3_CONNECTION_LIMIT);
+}
+
+function withSlot<T>(
+  task: () => Promise<T>,
+  getRunning: () => number,
+  setRunning: (value: number) => void,
+  queue: Array<() => void>,
+  limit: number,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const start = () => {
-      running += 1;
+      setRunning(getRunning() + 1);
       task().then(resolve, reject).finally(() => {
-        running -= 1;
-        waiting.shift()?.();
+        setRunning(getRunning() - 1);
+        queue.shift()?.();
       });
     };
-    if (running < READ_LIMIT) start();
-    else waiting.push(start);
+    if (getRunning() < limit) start();
+    else queue.push(start);
   });
 }
 

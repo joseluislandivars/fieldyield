@@ -11,7 +11,8 @@ import { parseVegetationIndex, type VegetationIndex } from "@/lib/vegetation";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 120;
+// 300s is the highest duration this host can be given without a published higher cap.
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   const denial = await guardApi(request, "yield");

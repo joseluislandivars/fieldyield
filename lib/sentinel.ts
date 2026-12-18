@@ -31,6 +31,7 @@ import type { Observation } from "@/lib/yield";
 
 const SCALE = 0.0001;
 const SCENE_CONCURRENCY = 6;
+const PLANTING_YEAR_CONCURRENCY = 2;
 const SCENE_TIMEOUT_MS = 25_000;
 const FIELD_SAMPLE_LONG_SIDE = 400;
 const CLEAR_SCL = new Set([2, 4, 5, 6, 7]);
@@ -260,15 +261,16 @@ export async function resolvePlantingDates(
   const entered = isIsoDate(enteredDate) ? enteredDate : "";
   const enteredYear = entered ? Number(entered.slice(0, 4)) : null;
   const detected = new Map<number, string | null>();
-  for (const year of years) {
-    if (enteredYear != null && year === enteredYear) continue;
+  const pending = years.filter((year) => !(enteredYear != null && year === enteredYear));
+  const found = await pool(pending, PLANTING_YEAR_CONCURRENCY, async (year) => {
     try {
-      detected.set(year, await detectYear(year, ring, buffer, cache, onProgress));
+      return [year, await detectYear(year, ring, buffer, cache, onProgress)] as const;
     } catch (error) {
       if (error instanceof UserError) throw error;
-      detected.set(year, null);
+      return [year, null] as const;
     }
-  }
+  });
+  for (const [year, date] of found) detected.set(year, date);
   return plantingsFromDetections(years, entered, detected);
 }
 
