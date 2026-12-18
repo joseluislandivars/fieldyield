@@ -54,6 +54,7 @@ const notices: Record<string, [string, string]> = {
   "This KMZ archive does not contain a KML file.": ["El KMZ no contiene ningún KML.", "O KMZ não contém um KML."],
   "This zip does not contain a shapefile or KML. Include the .shp, .dbf, and .shx files.": ["Falta un shapefile o KML. Incluye .shp, .dbf y .shx.", "Falta um shapefile ou KML. Inclua .shp, .dbf e .shx."],
   "Copernicus scenes were found, but the field pixels could not be read.": ["No se pudieron leer los píxeles de la parcela en las imágenes de Copernicus.", "Não foi possível ler os pixels do talhão nas imagens do Copernicus."],
+  "Choose Cotton Texas NASS or Field.": ["Elige Algodón NASS de Texas o Parcela.", "Escolha Algodão NASS do Texas ou Talhão."],
 };
 
 export const YIELD_RANGE_ERROR = "A harvested yield must be between 0 and 8,000 lbs/acre.";

@@ -73,6 +73,8 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get("h1").textContent).toBe(t.estimate);
     expect(get("#cotton-defaults").textContent).toBe(t.cottonDefaults);
     expect(t.cottonDefaults).toContain("Texas");
+    expect(Array.from(document.querySelectorAll(".choice[aria-describedby='cotton-defaults'] button"), button => button.textContent)).toEqual([t.texas_nass, t.driscoll_field]);
+    expect(get(".choice[aria-describedby='cotton-defaults'] button[aria-pressed=true]").textContent).toBe(t.texas_nass);
     expect(t.cottonDefaults).toContain(["cotton lint only", "solo para fibra de algodón", "apenas para algodão em pluma"][n]);
     expect(get(".choice[aria-describedby='cotton-defaults']").getAttribute("aria-label")).toBe(t.preset);
     expect(get(".crop-guide summary").textContent).toContain(["cotton", "algodón", "algodão"][n]);

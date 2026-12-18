@@ -100,7 +100,7 @@ describe("yield equation", () => {
     });
     expect(lineOfThree.equation?.kind).toBe("linear");
     expect(lineOfThree.equation?.a).toBe(0);
-    expect(lineOfThree.fitNote).toBe("Fit from 1 entered + 2 Texas NASS defaults.");
+    expect(lineOfThree.fitNote).toBe("Fit from 1 entered + 2 Cotton Texas NASS defaults.");
     expect(lineOfThree.equation?.b).toBeLessThan(0);
     expect(lineOfThree.slopeNote).toBe(NEGATIVE_SLOPE_NOTE);
     expect(lineOfThree.harvestedYields.map((row) => [row.year, row.source, row.lbsPerAcre])).toEqual([
@@ -157,7 +157,7 @@ describe("yield equation", () => {
     expect(texasLine.equation?.kind).toBe("linear");
     expect(texasLine.equation?.a).toBe(0);
     expect(texasLine.equation?.b).toBeGreaterThan(0);
-    expect(texasLine.fitNote).toBe("Fit from 4 earlier seasons (Texas NASS defaults).");
+    expect(texasLine.fitNote).toBe("Fit from 4 earlier seasons (Cotton Texas NASS defaults).");
     expect(texasLine.slopeNote).toBeNull();
 
     const short = variedSeasons({
@@ -387,7 +387,7 @@ describe("field average percent", () => {
     expect(result.equation?.kind).toBe("linear");
     expect(result.equation?.a).toBe(0);
     expect(result.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
-    expect(result.fitNote).toBe("Fit from 3 entered + 2 Texas NASS defaults.");
+    expect(result.fitNote).toBe("Fit from 3 entered + 2 Cotton Texas NASS defaults.");
     expect(result.fitNote).not.toContain("Linear fit");
     const blank = estimateFromObservations({
       seasonDays: 150,
@@ -404,7 +404,7 @@ describe("field average percent", () => {
     });
     expect(blank.equation?.kind).toBe("linear");
     expect(blank.equation?.a).toBe(0);
-    expect(blank.fitNote).toBe("Fit from 5 earlier seasons (Texas NASS defaults).");
+    expect(blank.fitNote).toBe("Fit from 5 earlier seasons (Cotton Texas NASS defaults).");
     expect(blank.fitNote).not.toContain("Linear fit");
     expect(blank.percent).toBeCloseTo(result.percent as number, 6);
   });
