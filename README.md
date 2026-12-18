@@ -1,6 +1,6 @@
 # FieldYield
 
-[Open FieldYield](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, use Canopy Cover or choose another vegetation index, and enter historical yields. **The Texas NASS and Driscoll Field defaults are for cotton lint only.** Blank years use the selected default.
+[Open FieldYield in your browser](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, use Canopy Cover or choose another vegetation index, and enter historical yields. **The Texas NASS and Driscoll Field defaults are for cotton lint only.** Blank years use the selected default.
 
 Type a place name and choose a suggestion, or enter coordinates. Press Enter to use the highlighted result. Place suggestions come from Photon.
 

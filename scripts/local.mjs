@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, globSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
@@ -44,13 +44,14 @@ async function start() {
     writeFileSync(stamp, dependencies);
   }
   const build = ".next/.built-local";
-  const source = fingerprint(["package*.json", "*.config.*", "tsconfig.json", "{app,lib,components,hooks,types,scripts,data}/**/*.*"]);
+  const source = fingerprint(["package*.json", "*.config.*", "proxy.ts", "tsconfig.json", "{app,lib,components,hooks,types,scripts,data}/**/*.*"]);
   if (!existsSync(".next/BUILD_ID") || !existsSync(build) || readFileSync(build, "utf8") !== source) {
     npm("run", "build");
     writeFileSync(build, source);
   }
   const port = await localPort();
   const url = "http://127.0.0.1:" + port;
+  process.env.FIELDYIELD_PREVIEW_KEY = randomBytes(32).toString("hex");
   const server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(port)], { stdio: "inherit" });
   const stop = () => server.kill();
   process.once("SIGTERM", stop);
@@ -61,9 +62,24 @@ async function start() {
     if (!response?.ok) continue;
     const html = await response.text();
     if (!html.toLowerCase().includes("fieldyield")) break;
+    if (check) {
+      try {
+        const cookie = response.headers.getSetCookie().find(value => value.startsWith("fy-preview="));
+        if (!cookie) throw new Error("No local guest cookie.");
+        // An empty query exercises the guest guard without contacting the geocoder.
+        const probe = await fetch(url + "/api/geocode", {
+          headers: { cookie: cookie.split(";")[0], "sec-fetch-site": "same-origin" },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!probe.ok || !Array.isArray((await probe.json()).places)) throw new Error("Local guest check failed.");
+      } finally {
+        stop();
+      }
+      console.log("FieldYield page and guest API ready at " + url);
+      return;
+    }
     console.log("Ready at " + url + " — keep this window open. Press Ctrl+C to stop.");
-    if (check) stop();
-    else if (!process.argv.includes("--no-open")) {
+    if (!process.argv.includes("--no-open")) {
       const opener = windows ? "rundll32.exe" : process.platform === "darwin" ? "open" : "xdg-open";
       spawn(opener, windows ? ["url.dll,FileProtocolHandler", url] : [url], { stdio: "ignore" })
         .on("error", () => console.log("Open " + url + " in your browser."));

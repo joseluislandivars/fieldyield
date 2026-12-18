@@ -1,19 +1,6 @@
-FieldYield   |   macOS + Windows
-https://github.com/joseluislandivars/fieldyield
+FieldYield
+https://fieldyield.apps.grok.bot/
 
-EN   Extract the ZIP. On Windows, double-click Start.cmd.
-     On macOS, open Terminal and use the command for your folder.
-ES   Descomprime el ZIP. En Windows, haz doble clic en Start.cmd.
-     En macOS, abre Terminal y usa el comando para tu carpeta.
-PT   Descompacte o ZIP. No Windows, clique duas vezes em Start.cmd.
-     No macOS, abra o Terminal e use o comando da sua pasta.
-
-cd "$HOME/Downloads/fieldyield-1.0.0" && bash start.sh
-cd "$HOME/Downloads/fieldyield-main" && bash start.sh
-
-EN   If you moved the folder, open Terminal there and run bash start.sh.
-     The first launch needs internet. Keep the terminal open. Ctrl+C stops the app.
-ES   Si moviste la carpeta, abre Terminal allí y ejecuta bash start.sh.
-     La primera vez necesitas internet. Mantén la terminal abierta. Ctrl+C detiene la aplicación.
-PT   Se você moveu a pasta, abra o Terminal nela e execute bash start.sh.
-     Na primeira vez é preciso internet. Mantenha o terminal aberto. Ctrl+C encerra o aplicativo.
+EN   Open the link above in your browser. No installation is needed.
+ES   Abre el enlace de arriba en tu navegador. No necesitas instalar nada.
+PT   Abra o link acima no navegador. Não é preciso instalar nada.
