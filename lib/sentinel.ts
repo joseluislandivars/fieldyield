@@ -1,6 +1,6 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
-import { cdseConfigured, readCdseFieldSamples, readCdseSceneStats, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
+import { cdseConfigured, readCdseFieldSamples, readCdseSceneStats, safeCdseDiagnostic, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
 import { addDays, daysBetween, isIsoDate, type SeasonWindow, type YearPlanting } from "@/lib/dates";
 import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
@@ -201,21 +201,23 @@ export async function fetchSeasonObservations(
     const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
       try {
         const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache, index), scene.grid ? 45_000 : SCENE_TIMEOUT_MS);
-        if (!zonal) return { status: "fail" as const };
+        if (!zonal) return { status: "fail" as const, detail: safeCdseDiagnostic({ name: "Error", message: "empty-scene-read" }, "scene-read", "unknown") };
         if (zonal.status !== "ok") return { status: "drop" as const };
         const day = daysBetween(window.start, scene.date);
         if (day < 0 || day > span) return { status: "drop" as const };
         return { status: "ok" as const, day, ndvi: zonal.mean, fieldCloudPercent: zonal.fieldCloudPercent, collection: scene.collection, cloud: scene.cloud };
       } catch (error) {
         if (error instanceof UserError) throw error;
-        return { status: "fail" as const };
+        return { status: "fail" as const, detail: safeCdseDiagnostic(error, "scene-read", "unknown") };
       }
     });
     const byDay = new Map<number, { ndvi: number; fieldCloudPercent: number; collection: YieldCollection; cloud: number }>();
     let failures = 0;
+    let failureDetail: string | null = null;
     for (const read of reads) {
       if (read.status === "fail") {
         failures += 1;
+        if (!failureDetail && "detail" in read && read.detail) failureDetail = read.detail;
         continue;
       }
       if (read.status !== "ok") continue;
@@ -231,7 +233,8 @@ export async function fetchSeasonObservations(
       .map(([day, value]) => ({ day, ndvi: value.ndvi }))
       .sort((a, b) => a.day - b.day);
     if (useCdse && observations.length === 0) {
-      throw new UserError("Copernicus scenes were found, but the field pixels could not be read.");
+      const detail = failureDetail ? ` ${failureDetail}` : "";
+      throw new UserError(`Copernicus scenes were found, but the field pixels could not be read.${detail}`);
     }
     return {
       observations,

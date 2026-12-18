@@ -68,7 +68,17 @@ export function notice(text: string | null, lang: Language, unit: YieldUnit = DE
   if (endYear) return lang === "ES" ? `Usa años entre 2015 y ${endYear}.` : `Use anos entre 2015 e ${endYear}.`;
   if (text.startsWith("The shapefile zip is missing")) return lang === "ES"
     ? "Incluye .shp, .dbf, .shx y .prj en el ZIP." : "Inclua .shp, .dbf, .shx e .prj no ZIP.";
-  if (!notices[text] && text.startsWith("Copernicus ")) return lang === "ES"
-    ? "Verifica las claves de acceso a Copernicus." : "Verifique as chaves de acesso ao Copernicus.";
+  const pixelPrefix = "Copernicus scenes were found, but the field pixels could not be read.";
+  if (text === pixelPrefix || text.startsWith(`${pixelPrefix} `)) {
+    const base = notices[pixelPrefix][lang === "ES" ? 0 : 1];
+    return `${base}${text.slice(pixelPrefix.length)}`;
+  }
+  if (text.startsWith("Copernicus rejected the read-only S3 keys.")) {
+    const keys = lang === "ES" ? "Verifica las claves de acceso a Copernicus." : "Verifique as chaves de acesso ao Copernicus.";
+    const marker = "App Secrets.";
+    const at = text.indexOf(marker);
+    const detail = at >= 0 ? text.slice(at + marker.length).trim() : "";
+    return detail ? `${keys} ${detail}` : keys;
+  }
   return text.split(/ (?=Points and lines in the file)/).map(part => notices[part]?.[lang === "ES" ? 0 : 1] ?? t.failed).join(" ");
 }

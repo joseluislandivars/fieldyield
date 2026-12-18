@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cdseConfigured, cdseReflectanceOffset, eodataObjectKey, processingBaseline } from "@/lib/cdse";
+import { cdseConfigured, cdseReflectanceOffset, eodataObjectKey, processingBaseline, safeCdseDiagnostic } from "@/lib/cdse";
+import { notice } from "@/lib/notices";
 import { buildCroppedCodestream, readJp2Index, tilesForWindow, type SizInfo } from "@/lib/jp2";
 
 const RED_KEY = "Sentinel-2/MSI/L2A_N0500/2022/03/22/S2A_MSIL2A_20220322T170001_N0510_R069_T14RPR_20240526T014726.SAFE/GRANULE/L2A_T14RPR_A035244_20220322T170817/IMG_DATA/R10m/T14RPR_20220322T170001_B04_10m.jp2";
@@ -54,6 +55,38 @@ describe("Copernicus reflectance offset", () => {
     const nir = 2732 * 0.0001 + offset;
     expect((nir - red) / (nir + red)).toBeCloseTo(0.209, 2);
     expect(red).toBeCloseTo(0.1132, 4);
+  });
+});
+
+describe("Copernicus read diagnostic", () => {
+  it("names an S3 status and code without a signed URL or key", () => {
+    const error = Object.assign(new Error("GET https://eodata.dataspace.copernicus.eu/eodata/secret?X-Amz-Signature=abc failed"), {
+      name: "AccessDenied",
+      Code: "AccessDenied",
+      $metadata: { httpStatusCode: 403 },
+    });
+    const text = safeCdseDiagnostic(error, "s3-header", "B04");
+    expect(text).toContain("s3");
+    expect(text).toContain("stage s3-header");
+    expect(text).toContain("band B04");
+    expect(text).toContain("HTTP 403");
+    expect(text).toContain("code AccessDenied");
+    expect(text).not.toContain("https://");
+    expect(text).not.toContain("X-Amz-Signature");
+    expect(text).not.toContain("abc");
+  });
+
+  it("names a timeout, a decoder failure, and a memory error", () => {
+    expect(safeCdseDiagnostic(Object.assign(new Error("timeout"), { name: "TimeoutError" }), "scene-read", "unknown")).toContain("timeout");
+    expect(safeCdseDiagnostic(Object.assign(new Error("Aborted"), { name: "RuntimeError", code: "wasm-load" }), "decoder-load", "B02")).toContain("decoder");
+    expect(safeCdseDiagnostic(new RangeError("Array buffer allocation failed"), "decoder-decode", "B08")).toContain("memory");
+  });
+
+  it("keeps the pixel-read diagnostic in the translated notice", () => {
+    const text = "Copernicus scenes were found, but the field pixels could not be read. decoder; stage decoder-load; band B02; code ERR_MODULE_NOT_FOUND";
+    expect(notice(text, "EN")).toBe(text);
+    expect(notice(text, "ES")).toContain("decoder; stage decoder-load; band B02");
+    expect(notice(text, "ES")).not.toContain("claves");
   });
 });
 

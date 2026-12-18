@@ -21,6 +21,25 @@ const HEADER_LIMIT = 2_097_152;
 const MAX_OBJECT_BYTES = 180_000_000;
 const READ_LIMIT = 4;
 
+const BAND_LABEL: Record<string, string> = {
+  blue: "B02",
+  green: "B03",
+  red: "B04",
+  nir: "B08",
+  rededge1: "B05",
+  rededge2: "B06",
+};
+
+/** A Copernicus pixel read failed. The message is already safe to return. */
+export class CdseReadError extends Error {
+  readonly diagnostic: string;
+  constructor(diagnostic: string) {
+    super(diagnostic);
+    this.name = "CdseReadError";
+    this.diagnostic = diagnostic;
+  }
+}
+
 export type SceneGrid = {
   epsg: number;
   minX: number;
@@ -226,8 +245,8 @@ export async function readCdseFieldSamples(
       const hrefs: Partial<Record<VegetationBand, string | undefined>> = { blue: scene.blue, green: scene.green, red: scene.red, nir: scene.nir };
       const loaded = await Promise.all(needed.map(async (band) => {
         const href = hrefs[band];
-        if (!href) throw new Error("scene");
-        return [band, await readBand(client, href, window)] as const;
+        if (!href) throw readFailure("asset", BAND_LABEL[band] ?? band, "missing-band");
+        return [band, await readBand(client, href, window, BAND_LABEL[band] ?? band)] as const;
       }));
       const bands = Object.fromEntries(loaded) as Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null>>;
       const reference = bands[needed[0] ?? "red"];
@@ -235,19 +254,20 @@ export async function readCdseFieldSamples(
         const item = bands[band];
         return !item || item.width !== reference.width || item.height !== reference.height || item.originCol !== reference.originCol || item.originRow !== reference.originRow;
       })) {
-        throw new Error("scene");
+        throw readFailure("grid", BAND_LABEL[needed[0] ?? "red"] ?? "B04", "band-grid-mismatch");
       }
-      const scl = scene.scl && sclWindow ? await readBand(client, scene.scl, sclWindow) : null;
-      if (hasScl && !scl) throw new Error("scene");
+      const scl = scene.scl && sclWindow ? await readBand(client, scene.scl, sclWindow, "SCL") : null;
+      if (hasScl && !scl) throw readFailure("jp2", "SCL", "empty-band");
       const coarse: Partial<Record<VegetationBand, { samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number }>> = {};
       for (const band of coarseBandsForIndex(index)) {
         const href = band === "rededge1" ? scene.rededge1 : scene.rededge2;
         const coarseGrid = band === "rededge1" ? scene.rededge1Grid : scene.rededge2Grid;
-        if (!href || !coarseGrid) throw new Error("scene");
+        const label = BAND_LABEL[band] ?? band;
+        if (!href || !coarseGrid) throw readFailure("asset", label, "missing-band");
         const coarseWindow = pixelWindow(coarseGrid, projectRing(ring, coarseGrid.epsg));
         if (!coarseWindow) return { samples: [], hasScl: Boolean(scl) };
-        const loadedBand = await readBand(client, href, coarseWindow);
-        if (!loadedBand) throw new Error("scene");
+        const loadedBand = await readBand(client, href, coarseWindow, label);
+        if (!loadedBand) throw readFailure("jp2", label, "empty-band");
         coarse[band] = loadedBand;
       }
       return { samples: fieldSamplesOnGrid(bands, scl, coarse, scene, projected, window, index), hasScl: Boolean(scl) };
@@ -350,9 +370,9 @@ export async function readCdseSceneStats(scene: CdseScene, ring: LngLat[], buffe
     try {
       const sclWindow = scene.scl && scene.sclGrid && buffer ? pixelWindow(scene.sclGrid, projectRing(buffer, scene.sclGrid.epsg)) : null;
       const [red, nir, scl] = await Promise.all([
-        readBand(client, scene.red, window),
-        readBand(client, scene.nir, window),
-        scene.scl && sclWindow ? readBand(client, scene.scl, sclWindow) : Promise.resolve(null),
+        readBand(client, scene.red, window, "B04"),
+        readBand(client, scene.nir, window, "B08"),
+        scene.scl && sclWindow ? readBand(client, scene.scl, sclWindow, "SCL") : Promise.resolve(null),
       ]);
       if (!red || !nir || red.width !== nir.width || red.height !== nir.height || red.originCol !== nir.originCol || red.originRow !== nir.originRow) {
         return null;
@@ -374,26 +394,47 @@ async function readBand(
   client: S3Client,
   href: string,
   window: PixelWindow,
+  band: string,
 ): Promise<{ samples: ArrayLike<number>; width: number; height: number; originCol: number; originRow: number } | null> {
   const key = eodataObjectKey(href);
-  if (!key) return null;
-  let prefix = await getRange(client, key, 0, HEADER_BYTES - 1);
+  if (!key) throw readFailure("asset", band, "bad-object-key");
+  let prefix: Uint8Array;
+  try {
+    prefix = await getRange(client, key, 0, HEADER_BYTES - 1);
+  } catch (error) {
+    throw asReadError(error, "s3-header", band);
+  }
   let indexed = readJp2Index(prefix);
   if (indexed === "need-more") {
-    prefix = await getRange(client, key, 0, HEADER_LIMIT - 1);
+    try {
+      prefix = await getRange(client, key, 0, HEADER_LIMIT - 1);
+    } catch (error) {
+      throw asReadError(error, "s3-header", band);
+    }
     indexed = readJp2Index(prefix);
   }
-  if (indexed === "need-more" || indexed == null) return null;
+  if (indexed === "need-more") throw readFailure("jp2-index", band, "header-incomplete");
+  if (indexed == null) throw readFailure("jp2-index", band, "header-unreadable");
   const covering = new Set(tilesForWindow(indexed.siz, window.left, window.top, window.right, window.bottom).map((tile) => tile.index));
-  if (covering.size === 0) return null;
-  const downloaded = indexed.indexed
-    ? await downloadParts(client, key, indexed.tiles.filter((part) => covering.has(part.index)))
-    : await downloadWholeTile(client, key, indexed.tilesStart, covering);
-  if (downloaded.length === 0) return null;
+  if (covering.size === 0) throw readFailure("jp2-tiles", band, "no-covering-tile");
+  let downloaded: { index: number; bytes: Uint8Array }[];
+  try {
+    downloaded = indexed.indexed
+      ? await downloadParts(client, key, indexed.tiles.filter((part) => covering.has(part.index)))
+      : await downloadWholeTile(client, key, indexed.tilesStart, covering);
+  } catch (error) {
+    throw asReadError(error, indexed.indexed ? "s3-range" : "s3-object", band);
+  }
+  if (downloaded.length === 0) throw readFailure("jp2-tiles", band, "tile-bytes-missing");
   const crop = buildCroppedCodestream(indexed, groupParts(downloaded), window.left, window.top, window.right, window.bottom);
-  if (!crop) return null;
-  const samples = await decodeUint16(crop.bytes, crop.width, crop.height);
-  if (!samples) return null;
+  if (!crop) throw readFailure("jp2-crop", band, "crop-failed");
+  let samples: ArrayLike<number> | null;
+  try {
+    samples = await decodeUint16(crop.bytes, crop.width, crop.height, band);
+  } catch (error) {
+    throw asReadError(error, "decoder-decode", band);
+  }
+  if (!samples) throw readFailure("decoder-decode", band, "decode-empty");
   return { samples, width: crop.width, height: crop.height, originCol: crop.originCol, originRow: crop.originRow };
 }
 
@@ -459,35 +500,44 @@ async function getRange(client: S3Client, key: string, start: number, end: numbe
 async function getObject(client: S3Client, key: string): Promise<Uint8Array> {
   const response = await client.send(new GetObjectCommand({ Bucket: CDSE_S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(40_000) });
   const size = Number(response.ContentLength ?? 0);
-  if (size > MAX_OBJECT_BYTES) throw new Error("scene");
+  if (size > MAX_OBJECT_BYTES) throw Object.assign(new Error("object-too-large"), { code: "object-too-large" });
   return readBody(response.Body, size || MAX_OBJECT_BYTES);
 }
 
 async function readBody(body: unknown, maxBytes: number): Promise<Uint8Array> {
   const transform = body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined;
-  if (!transform?.transformToByteArray) throw new Error("scene");
+  if (!transform?.transformToByteArray) throw Object.assign(new Error("empty-body"), { code: "empty-body" });
   const bytes = await transform.transformToByteArray();
-  if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) throw new Error("scene");
+  if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) throw Object.assign(new Error("bad-body-size"), { code: "bad-body-size" });
   return bytes;
 }
 
-async function decodeUint16(codestream: Uint8Array, width: number, height: number): Promise<ArrayLike<number> | null> {
-  const decoderModule = await openJpeg();
+async function decodeUint16(codestream: Uint8Array, width: number, height: number, band: string): Promise<ArrayLike<number> | null> {
+  let decoderModule: Awaited<ReturnType<typeof loadOpenJpeg>>;
+  try {
+    decoderModule = await openJpeg();
+  } catch (error) {
+    throw asReadError(error, "decoder-load", band);
+  }
   const decoder = new decoderModule.J2KDecoder();
   try {
     decoder.getEncodedBuffer(codestream.byteLength).set(codestream);
     try {
       decoder.decode();
-    } catch {
-      return null;
+    } catch (error) {
+      throw asReadError(error, "decoder-decode", band);
     }
     const info = decoder.getFrameInfo();
-    if (info.width !== width || info.height !== height || info.componentCount !== 1) return null;
-    if (info.bitsPerSample !== 16 && info.bitsPerSample !== 8) return null;
+    if (info.width !== width || info.height !== height || info.componentCount !== 1) {
+      throw readFailure("decoder-decode", band, "frame-mismatch");
+    }
+    if (info.bitsPerSample !== 16 && info.bitsPerSample !== 8) {
+      throw readFailure("decoder-decode", band, "unsupported-sample-size");
+    }
     const bytes = decoder.getDecodedBuffer();
     const count = width * height;
     if (info.bitsPerSample === 8 && bytes.length >= count && bytes.length < count * 2) return bytes.subarray(0, count);
-    if (bytes.length < count * 2) return null;
+    if (bytes.length < count * 2) throw readFailure("decoder-decode", band, "decoded-buffer-short");
     const samples = info.isSigned ? new Int16Array(count) : new Uint16Array(count);
     for (let index = 0; index < count; index += 1) {
       const value = bytes[index * 2] | (bytes[index * 2 + 1] << 8);
@@ -690,14 +740,85 @@ function secret(value: string | undefined): string {
   return value?.trim() ?? "";
 }
 
-function asReadError(error: unknown): Error {
-  if (error instanceof UserError) return error;
-  const named = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+function asReadError(error: unknown, stage = "scene-read", band = "unknown"): Error {
+  if (error instanceof UserError || error instanceof CdseReadError) return error;
+  const diagnostic = safeCdseDiagnostic(error, stage, band);
+  const named = error as { name?: string; Code?: string; code?: string; $metadata?: { httpStatusCode?: number } };
   const status = named.$metadata?.httpStatusCode;
-  if (status === 401 || status === 403 || named.name === "AccessDenied" || named.name === "InvalidAccessKeyId" || named.name === "SignatureDoesNotMatch") {
-    return new UserError("Copernicus rejected the read-only S3 keys. Check them under Apps > App Secrets.");
+  const code = safeToken(named.Code) || safeToken(named.code) || safeToken(named.name);
+  if (status === 401 || status === 403 || code === "AccessDenied" || code === "InvalidAccessKeyId" || code === "SignatureDoesNotMatch") {
+    return new UserError(`Copernicus rejected the read-only S3 keys. Check them under Apps > App Secrets. ${diagnostic}`);
   }
-  return new Error("scene");
+  return new CdseReadError(diagnostic);
+}
+
+/** Safe failure text: status, code, stage, and band. No credentials, URLs, headers, or bodies. */
+export function safeCdseDiagnostic(error: unknown, stage: string, band: string): string {
+  if (error instanceof CdseReadError) return error.diagnostic;
+  const named = error as {
+    name?: string;
+    Code?: string;
+    code?: string;
+    message?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  const status = named?.$metadata?.httpStatusCode;
+  const code = safeToken(named?.Code) || safeToken(named?.code);
+  const name = safeToken(named?.name);
+  const message = typeof named?.message === "string" ? named.message : "";
+  const kind = classifyReadFailure(error, status, code, name, message, stage);
+  const parts = [
+    kind,
+    `stage ${safeToken(stage) || "scene-read"}`,
+    `band ${safeToken(band) || "unknown"}`,
+  ];
+  if (typeof status === "number" && status >= 100 && status <= 599) parts.push(`HTTP ${status}`);
+  if (code) parts.push(`code ${code}`);
+  else if (name && name !== "Error") parts.push(`name ${name}`);
+  const detail = safeDetail(message);
+  if (detail && detail !== code && detail !== name) parts.push(detail);
+  return parts.join("; ");
+}
+
+function readFailure(stage: string, band: string, reason: string): CdseReadError {
+  return new CdseReadError(safeCdseDiagnostic({ name: "CdseRead", code: reason, message: reason }, stage, band));
+}
+
+function classifyReadFailure(error: unknown, status: number | undefined, code: string, name: string, message: string, stage: string): string {
+  const text = `${name} ${code} ${message}`.toLowerCase();
+  if (name === "TimeoutError" || name === "AbortError" || code === "ABORT_ERR" || message === "timeout" || text.includes("timed out") || text.includes("timeout")) {
+    return "timeout";
+  }
+  if (error instanceof RangeError || name === "RangeError" || text.includes("out of memory") || text.includes("heap") || code === "ERR_MEMORY_ALLOCATION_FAILED") {
+    return "memory";
+  }
+  if (stage.startsWith("s3") || typeof status === "number" || code === "AccessDenied" || code === "InvalidAccessKeyId" || code === "SignatureDoesNotMatch" || code === "NoSuchKey" || name === "NoSuchKey") {
+    return "s3";
+  }
+  if (stage.startsWith("decoder") || text.includes("wasm") || text.includes("openjpeg") || text.includes("j2k") || name === "CompileError" || name === "RuntimeError") {
+    return "decoder";
+  }
+  if (stage.startsWith("jp2") || text.includes("jp2") || text.includes("jpeg")) return "jp2";
+  return "runtime";
+}
+
+function safeToken(value: unknown): string {
+  if (typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9_.:-]{0,80}$/.test(value)) return "";
+  return value;
+}
+
+function safeDetail(message: string): string {
+  const cleaned = message
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .replace(/s3:\/\/\S+/gi, "[s3]")
+    .replace(/X-Amz-[A-Za-z0-9-]+=?[^&\s]*/gi, "[signed]")
+    .replace(/AWS4-HMAC-SHA256\S*/gi, "[signed]")
+    .replace(/(authorization|credential|secret|access[_-]?key|signature)\s*[:=]\s*\S+/gi, "$1=[redacted]")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim();
+  if (!cleaned || cleaned.length > 160) return cleaned.slice(0, 160);
+  if (/[A-Za-z0-9+/]{40,}={0,2}/.test(cleaned)) return "";
+  return cleaned;
 }
 
 function projectRing(ring: LngLat[], epsg: number): LngLat[] {
