@@ -11,6 +11,9 @@ it("serializes independent database connections and expires the rolling window",
   await pool.query("CREATE SCHEMA " + schema);
   try {
     await pool.query(await readFile("migrations/001_api_limits.sql", "utf8"));
+    await pool.query(await readFile("migrations/002_guest_signing_key.sql", "utf8"));
+    const keys = await pool.query("SELECT octet_length(secret) AS bytes FROM fieldyield_guest_key");
+    expect(keys.rows).toEqual([{ bytes: 32 }]);
     async function attempt(viewer: number, route = "yield") {
       const { rows } = await pool.query("SELECT fieldyield_admit($1, $2, $3) AS delay",
         [route, Buffer.from([viewer]), 8]);

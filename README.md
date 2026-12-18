@@ -39,7 +39,7 @@ The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units
 <details>
 <summary>Hosted API and database</summary>
 
-Anyone with the public link can search for places, estimate yield and access imagery without signing in. Guests share a rolling one-minute allowance of **8 yield estimates, 40 place searches, 20 imagery searches and 300 map tiles**. Each [verified viewer](lib/api-access.ts) has a separate allowance. The combined cap for each action is four times its allowance. If a limit is reached, wait briefly and try again.
+Anyone with the public link can search for places, estimate yield and access imagery without signing in. Each browser gets **8 yield estimates, 40 place searches, 20 imagery searches and 300 map tiles** per rolling minute. A signed session cookie keeps the same allowance across tabs and reloads. Different browsers on the same network have separate allowances. [Signed-in viewers](lib/api-access.ts) have one allowance per account. A sitewide safety cap of four times each limit protects the upstream services. If a limit is reached, wait briefly and try again.
 
 Postgres enforces [rate limits](lib/api-limits.ts) across instances. The build applies [migrations](migrations/) when a database is configured. Set `FIELDYIELD_TEST_DATABASE_URL` to an isolated Postgres database to include the concurrency test.
 

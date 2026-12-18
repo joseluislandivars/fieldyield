@@ -1,3 +1,4 @@
+import { guestId, isLocalPreview } from "./guest";
 import { createPreviewLimit, sharedLimit } from "./api-limits";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -8,7 +9,6 @@ const policies = {
   tile: { method: "GET", limit: 300, error: "Too many map tiles requested. Wait a moment and try again." },
 } as const;
 type Route = keyof typeof policies;
-const localViewer = Symbol("preview");
 
 function denied(status: number, error: string, headers: Record<string, string> = {}) {
   return Response.json({ error }, {
@@ -22,29 +22,28 @@ const unauthorized = () => denied(401, "Refresh FieldYield and try again.");
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined;
 let keyIssuer: string | undefined;
 
-// Only a verified proxy assertion earns an individual quota.
+// A verified proxy assertion takes precedence over any guest cookie.
 // Never derive the issuer, key URL or expected audience from request data.
-async function caller(request: Request, route: Route): Promise<string | typeof localViewer | Response> {
+async function caller(request: Request, route: Route): Promise<string | Response> {
   const issuer = process.env.CURSOR_APP_IDENTITY_ISSUER;
   const audience = process.env.CURSOR_APP_ID;
   const v2 = request.headers.get("x-cursor-identity-v2");
   const token = v2 ?? request.headers.get("x-cursor-identity");
 
-  if (!issuer && !audience && !process.env.VERCEL && token === null &&
-      process.env.FIELDYIELD_LOCAL_PREVIEW === "1") {
-    const host = request.headers.get("host");
-    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
-    if (host && local.test(host) && local.test(new URL(request.url).host) &&
-        (!request.headers.has("origin") || request.headers.get("origin") === `http://${host}`)) {
-      return localViewer;
+  if (token === null && !request.headers.has("x-cursor-app-token")) {
+    if (isLocalPreview()) {
+      const host = request.headers.get("host");
+      const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+      if (!host || !local.test(host) || !local.test(new URL(request.url).host) ||
+          (request.headers.has("origin") && request.headers.get("origin") !== `http://${host}`)) return unauthorized();
+      // Local command-line checks do not load the document first.
+      if (!request.headers.has("sec-fetch-site")) return "preview";
     }
-  }
-  // Public browser requests share a quota per route across all instances.
-  // A cookie or forwarded address must never create a new allowance. Invalid
-  // credentials must still fail verification rather than become guest requests.
-  if (token === null && !request.headers.has("x-cursor-app-token") &&
-      request.method === policies[route].method && request.headers.get("sec-fetch-site") === "same-origin") {
-    return "guest:" + route;
+    if (request.method !== policies[route].method || request.headers.get("sec-fetch-site") !== "same-origin") {
+      return unauthorized();
+    }
+    const guest = await guestId(request);
+    return guest ? "guest:" + guest : unauthorized();
   }
   if (!token || !issuer || !audience || token.length > 16_384) return unauthorized();
 
@@ -67,7 +66,7 @@ async function caller(request: Request, route: Route): Promise<string | typeof l
       return unauthorized();
     }
     if (payload.kind === "key") return denied(403, "Open FieldYield directly in your browser.");
-    return payload.sub;
+    return "viewer:" + payload.sub;
   } catch {
     return unauthorized();
   }
@@ -80,14 +79,12 @@ export function createApiGuard(limitHosted = sharedLimit) {
     if (site && site !== "same-origin" && site !== "none") {
       return denied(403, "Open FieldYield directly in your browser.");
     }
-    const subject = await caller(request, route);
-    if (subject instanceof Response) return subject;
-
-    const { limit, error } = policies[route];
     try {
-      const seconds = subject === localViewer
-        ? await limitPreview(route, "preview", limit)
-        : await limitHosted(route, subject, limit);
+      const subject = await caller(request, route);
+      if (subject instanceof Response) return subject;
+      const { limit, error } = policies[route];
+      const limiter = isLocalPreview() ? limitPreview : limitHosted;
+      const seconds = await limiter(route, subject, limit);
       return seconds ? denied(429, error, { "retry-after": String(seconds) }) : null;
     } catch {
       return denied(503, "Service temporarily unavailable. Please try again.", { "retry-after": "10" });

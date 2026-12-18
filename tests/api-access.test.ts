@@ -1,3 +1,6 @@
+import { NextRequest } from "next/server";
+import { proxy } from "@/proxy";
+import { newGuestCookie, guestCookieName } from "@/lib/guest";
 import { createPreviewLimit } from "@/lib/api-limits";
 import { Pool } from "pg";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -7,6 +10,11 @@ import { POST as yieldPost } from "@/app/api/yield/route";
 import { POST as searchPost } from "@/app/api/imagery/search/route";
 import { GET as geocode } from "@/app/api/geocode/route";
 import { GET as tile } from "@/app/api/imagery/tiles/[z]/[x]/[y]/route";
+
+vi.mock("@/lib/api-limits", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/api-limits")>(),
+  guestSigningKey: async () => Buffer.alloc(32, 42),
+}));
 
 vi.mock("@/lib/sentinel", () => ({
   resolvePlantingDates: async () => [{ year: 2024, date: "2024-04-10", source: "entered" }],
@@ -174,24 +182,52 @@ it("uses the shared quota and a stable digest across guard instances", async () 
 });
 
 describe("public browser access", () => {
-  const sameOrigin = { "sec-fetch-site": "same-origin" };
+  const sameOrigin = { "sec-fetch-site": "same-origin", cookie: "" };
+  const cookie = async () => guestCookieName() + "=" + await newGuestCookie();
+  beforeEach(async () => { sameOrigin.cookie = await cookie(); });
   const guestRequest = (method: string, headers = {}) =>
     new Request("https://field.example.test/", { method, headers: { ...sameOrigin, ...headers } });
 
+  it("issues a private browser cookie on page load and reuses it across tabs", async () => {
+    const load = (value = "") => proxy(new NextRequest("https://field.example.test/", { headers: { cookie: value } }));
+    const first = await load();
+    expect(first.headers.get("cache-control")).toContain("no-store");
+    const issued = first.cookies.get("__Host-fy-guest")!;
+    expect(issued).toMatchObject({ httpOnly: true, secure: true, path: "/", sameSite: "lax" });
+    const browser = issued.name + "=" + issued.value;
+    expect((await load(browser)).cookies.get(issued.name)).toBeUndefined();
+    expect((await load()).cookies.get(issued.name)?.value).not.toEqual(issued.value);
+    expect((await load(browser + "x")).cookies.get(issued.name)).toBeDefined();
+  });
+
+  it("does not grant new quotas for missing, fabricated or altered IDs", async () => {
+    const limit = vi.fn(async () => 0);
+    const guard = createApiGuard(limit);
+    const forged = sameOrigin.cookie.replace(/=./, value => value === "=0" ? "=1" : "=0");
+    for (const invalid of ["", "user=1", guestCookieName() + "=bad", forged]) {
+      expect((await guard(guestRequest("POST", { cookie: invalid }), "yield"))?.status).toBe(401);
+    }
+    expect(limit).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["yield", "POST", 8], ["geocode", "GET", 40], ["imagery", "POST", 20], ["tile", "GET", 300],
-  ] as const)("admits guests on %s and enforces the rolling quota across visitors and instances", async (route, method, quota) => {
+  ] as const)("isolates %s quotas between guest browsers while sharing them across instances", async (route, method, quota) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const shared = createPreviewLimit();
     const guards = [createApiGuard(shared), createApiGuard(shared)];
     for (let i = 0; i < quota; i++) {
-      const req = guestRequest(method, { "x-forwarded-for": String(i), cookie: "user=" + i });
+      const req = guestRequest(method, { "x-forwarded-for": String(i), cookie: "user=" + i + "; " + sameOrigin.cookie });
       expect(await guards[i % 2](req, route)).toBeNull();
     }
     vi.advanceTimersByTime(10_000);
     const blocked = await guards[1](guestRequest(method), route);
     expect(blocked?.status).toBe(429);
     expect(blocked?.headers.get("retry-after")).toBe("50");
+    // A different browser on the same network still has its entire allowance.
+    const other = guestRequest(method, { cookie: await cookie(), "x-forwarded-for": "0" });
+    for (let i = 0; i < quota; i++) expect(await guards[i % 2](other, route)).toBeNull();
+    expect((await guards[0](other, route))?.status).toBe(429);
     expect(await guards[0](guestRequest(method, identity(await sign())), route)).toBeNull();
     vi.advanceTimersByTime(50_000);
     expect(await guards[0](guestRequest(method), route)).toBeNull();

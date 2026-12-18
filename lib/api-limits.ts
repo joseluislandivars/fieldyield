@@ -3,16 +3,35 @@ import { Pool } from "pg";
 
 let pool: Pool | undefined;
 
-// Zero admits the request. Positive values are seconds until the next slot.
-export async function sharedLimit(route: string, subject: string, quota: number): Promise<number> {
+function database() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Missing rate limit storage");
   if (!pool) {
     pool = new Pool({ connectionString, max: 4, connectionTimeoutMillis: 5000, query_timeout: 5000 });
     pool.on("error", () => console.error("FieldYield lost an idle database connection."));
   }
+  return pool;
+}
+
+let key: Promise<Buffer> | undefined;
+export async function guestSigningKey(): Promise<Buffer> {
+  if (!key) {
+    key = database().query("SELECT secret FROM fieldyield_guest_key WHERE singleton").then(({ rows }) => {
+      const secret = rows[0]?.secret;
+      if (!Buffer.isBuffer(secret) || secret.length !== 32) throw new Error("Missing guest signing key");
+      return secret;
+    }).catch(error => {
+      key = undefined; // Retry after a transient database failure.
+      throw error;
+    });
+  }
+  return key;
+}
+
+// Zero admits the request. Positive values are seconds until the next slot.
+export async function sharedLimit(route: string, subject: string, quota: number): Promise<number> {
   const digest = createHash("sha256").update(subject).digest();
-  const { rows } = await pool.query(
+  const { rows } = await database().query(
     "SELECT fieldyield_admit($1, $2, $3) AS delay", [route, digest, quota],
   );
   const delay = rows[0]?.delay;
