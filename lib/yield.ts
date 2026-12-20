@@ -145,12 +145,17 @@ export function readYieldAccept(header: string | null): "json" | "ndjson" | "sse
   return "json";
 }
 
+export function hasYieldDefault(set: YieldDefaultSet, crop: string): boolean {
+  return set === "reference_field" ? crop === "cotton" : nassCropFor(crop) !== null;
+}
+
 /** Blank years use the selected default. A typed yield replaces that year. */
 export function defaultHarvestedYield(
   year: number,
   set: YieldDefaultSet,
   crop: string = "cotton",
 ): { lbsPerAcre: number; source: Exclude<HarvestedYieldSource, "entered"> } {
+  if (!hasYieldDefault(set, crop)) throw new Error("Enter a field yield for every earlier season of this crop.");
   if (set === "reference_field") {
     const listed = REFERENCE_FIELD_LINT_LBS_PER_ACRE[year];
     if (listed != null) return { lbsPerAcre: listed, source: "reference_field" };

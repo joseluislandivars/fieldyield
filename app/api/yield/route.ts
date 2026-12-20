@@ -4,9 +4,9 @@ import { MAX_YIELD } from "@/lib/yield-units";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
-import { sampleSeasons } from "@/lib/sample";
+import { bounded, type Activity } from "@/lib/satellite-budget";
 import { fetchSeasonObservations, resolvePlantingDates, type SeasonProgress } from "@/lib/sentinel";
-import { estimateFromObservations, nassCropFor, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
+import { estimateFromObservations, hasYieldDefault, nassCropFor, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
 import { readPlantingLag } from "@/lib/planting";
 import { parseVegetationIndex, type VegetationIndex } from "@/lib/vegetation";
 
@@ -14,6 +14,12 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 // 300s is the highest duration this host can be given without a published higher cap.
 export const maxDuration = 300;
+
+const timeoutMessage = "Satellite imagery took too long. Try fewer seasons or retry later.";
+const jsonTimeout = "This estimate needs more time. Retry with application/x-ndjson.";
+function timedOut(error: unknown) {
+  return error instanceof Error && error.name === "TimeoutError";
+}
 
 export async function POST(request: Request) {
   const denial = await guardApi(request, "yield");
@@ -34,42 +40,50 @@ export async function POST(request: Request) {
   const mode = readYieldAccept(request.headers.get("accept"));
   if (mode === "json") {
     try {
-      return Response.json(await runYield(input), { headers: { "cache-control": "private, no-store" } });
+      // Non-streaming responses have a shorter proxy deadline.
+      return Response.json(await bounded(25_000, () => runYield(input), request.signal, () => {}), { headers: { "cache-control": "private, no-store" } });
     } catch (error) {
+      if (timedOut(error)) return Response.json({ error: jsonTimeout }, { status: 504 });
       if (error instanceof UserError) return Response.json({ error: error.message }, { status: 400 });
       return Response.json({ error: "The estimate could not be completed." }, { status: 500 });
     }
   }
-  return streamYield(input, mode);
+  return streamYield(input, mode, request.signal);
 }
 
-function streamYield(input: YieldRequest, mode: "ndjson" | "sse"): Response {
+function streamYield(input: YieldRequest, mode: "ndjson" | "sse", requestSignal: AbortSignal): Response {
+  const disconnect = new AbortController();
+  const signal = AbortSignal.any([requestSignal, disconnect.signal]);
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
-    async start(controller) {
+    cancel() { disconnect.abort(); },
+    start(controller) {
+      let ended = false;
       const send = (value: unknown) => {
+        if (ended || signal.aborted) return;
         const json = JSON.stringify(value);
         controller.enqueue(encoder.encode(mode === "sse" ? `data: ${json}\n\n` : `${json}\n`));
       };
-      try {
-        const years = seasonYears(input.plantingDate, input.includedYears);
-        const plantingSteps = years.length * 2;
-        const total = plantingSteps + years.length;
-        let done = 0;
-        send({ type: "progress", percent: 0 });
-        const onProgress: SeasonProgress = () => {
-          done += 1;
-          send({ type: "progress", percent: Math.min(100, Math.round((done / Math.max(total, 1)) * 100)) });
-        };
-        const payload = await runYield(input, onProgress);
+      const total = seasonYears(input.plantingDate, input.includedYears).length * 3;
+      let done = 0;
+      let activity: Activity | undefined;
+      const tick = () => send({ type: "progress", percent: Math.min(99, Math.round(done * 100 / total)), ...activity });
+      const heartbeat = setInterval(tick, 10_000);
+      tick();
+      void bounded(240_000, () => runYield(input, () => { done++; tick(); }), signal, update => {
+        activity = update;
+        tick();
+      }).then(payload => {
         send({ type: "progress", percent: 100 });
         send({ type: "result", ...payload });
-      } catch (error) {
-        const message = error instanceof UserError ? error.message : "The estimate could not be completed.";
+      }).catch(error => {
+        const message = timedOut(error) ? timeoutMessage : error instanceof UserError ? error.message : "The estimate could not be completed.";
         send({ type: "error", error: message });
-      } finally {
-        controller.close();
-      }
+      }).finally(() => {
+        ended = true;
+        clearInterval(heartbeat);
+        if (!disconnect.signal.aborted) controller.close();
+      });
     },
   });
   return new Response(stream, {
@@ -95,16 +109,14 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
       return { window, ...result };
     }),
   );
-  const upstreamOnly = fetched.every((season) => season.upstreamError);
-  const dataSource = upstreamOnly ? "sample" : "sentinel-2";
-  const seasons: SeasonInput[] =
-    dataSource === "sample"
-      ? sampleSeasons(windows)
-      : fetched.map((season) => ({
-          year: season.window.year,
-          kind: season.window.kind,
-          observations: season.observations,
-        }));
+  if (fetched.every(season => season.upstreamError) || fetched.some(season => season.window.kind === "current" && season.upstreamError)) {
+    throw new UserError("Satellite data could not be read. Please try again later.");
+  }
+  const seasons: SeasonInput[] = fetched.map(season => ({
+    year: season.window.year,
+    kind: season.window.kind,
+    observations: season.observations,
+  }));
   const estimate = estimateFromObservations({
     seasonDays: input.seasonDays,
     seasons,
@@ -115,15 +127,15 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     todayDaysAfterPlanting: daysBetween(plantingDate, chicagoToday()),
   });
   return {
-    dataSource,
-    sampleReason: dataSource === "sample" ? "Sample data. Not this field." : null,
+    dataSource: "sentinel-2",
+    sampleReason: null,
     vegetationIndex: input.vegetationIndex,
     plantingDate,
     plantingDates: plantings,
     seasonDays: input.seasonDays,
     cloudPercent: input.cloudPercent,
     areaAcres: ringAcres(input.ring),
-    fetchNotes: dataSource === "sample" ? [] : fetched.flatMap((season) => (season.note ? [`${season.window.year}: ${season.note}`] : [])),
+    fetchNotes: fetched.flatMap((season) => (season.note ? [`${season.window.year}: ${season.note}`] : [])),
     seasonSpans: windows.map((window) => ({ year: window.year, kind: window.kind, start: window.start, end: window.end })),
     estimate,
   };
@@ -151,18 +163,20 @@ function parseBody(body: unknown) {
     throw new UserError("Cloud cover must be between 0% and 100%.");
   }
   const includedYears = parseIncludedYears(typeof record.includedYears === "string" ? record.includedYears : "");
+  if (includedYears?.some(value => value > year)) throw new UserError("Use only years up to the planting year.");
   const priorYears = new Set(
     seasonYears(plantingDate, includedYears)
       .filter((row) => row.kind === "prior")
       .map((row) => row.year),
   );
-  // Match the Estimate yield guard: blank years use the selected default, so every
-  // earlier season counts, but a regression still needs at least two of them.
   if (priorYears.size < 2) {
     throw new UserError("Enter at least two earlier seasons with harvested yields to estimate yield.");
   }
   const yields = parseYields(record.yields, priorYears);
   const yieldDefault = parseYieldDefault(record.yieldDefault, crop);
+  if (!hasYieldDefault(yieldDefault, crop) && new Set(yields.map(row => row.year)).size < priorYears.size) {
+    throw new UserError("Enter a field yield for every earlier season of this crop.");
+  }
   const vegetationIndex = parseVegetationIndex(record.vegetationIndex);
   if (!vegetationIndex) throw new UserError("Choose Canopy Cover, ExG, GNDVI, NDVI, or MTCI.");
   const useEnteredDate = record.useEnteredPlantingDate === true;

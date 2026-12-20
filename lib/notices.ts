@@ -4,6 +4,10 @@ import { DEFAULT_YIELD_UNIT, MAX_YIELD, type YieldUnit, yieldNumber } from "./yi
 // Keep the existing English API contract. Translate at render time so visible notices
 // also change language when the user switches during a request.
 const notices: Record<string, [string, string]> = {
+  "Enter a field yield for every earlier season of this crop.": ["Ingresa el rendimiento del lote para cada ciclo anterior de este cultivo.", "Informe a produtividade do talhão para cada safra anterior desta cultura."],
+  "Use only years up to the planting year.": ["Incluye solo años hasta el año de siembra.", "Inclua apenas anos até o ano de plantio."],
+  "Satellite imagery took too long. Try fewer seasons or retry later.": ["Las imágenes tardaron demasiado. Prueba con menos ciclos o inténtalo más tarde.", "As imagens demoraram demais. Tente com menos safras ou tente novamente mais tarde."],
+  "Satellite data could not be read. Please try again later.": ["No se pudieron leer los datos satelitales. Inténtalo más tarde.", "Não foi possível ler os dados de satélite. Tente novamente mais tarde."],
   "Service temporarily unavailable. Please try again.": ["Servicio temporalmente no disponible. Inténtalo de nuevo.", "Serviço temporariamente indisponível. Tente novamente."],
   "Refresh FieldYield and try again.": ["Recarga FieldYield e inténtalo de nuevo.", "Recarregue o FieldYield e tente novamente."],
   "Open FieldYield directly in your browser.": ["Abre FieldYield directamente en tu navegador.", "Abra o FieldYield diretamente no navegador."],

@@ -200,10 +200,10 @@ describe("satellite timeout budgets", () => {
   it("keeps the yield route at 300 seconds and gives Copernicus JP2 reads a longer budget than Earth Search", () => {
     expect(maxDuration).toBe(300);
     expect(EARTH_SCENE_TIMEOUT_MS).toBe(25_000);
-    expect(COPERNICUS_SCENE_TIMEOUT_MS).toBeGreaterThanOrEqual(120_000);
-    expect(CDSE_STAC_TIMEOUT_MS).toBeGreaterThanOrEqual(45_000);
-    expect(CDSE_RANGE_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
-    expect(CDSE_OBJECT_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000);
+    expect(COPERNICUS_SCENE_TIMEOUT_MS).toBe(30_000);
+    expect(CDSE_STAC_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
+    expect(CDSE_RANGE_TIMEOUT_MS).toBeLessThanOrEqual(20_000);
+    expect(CDSE_OBJECT_TIMEOUT_MS).toBeLessThanOrEqual(25_000);
     expect(COPERNICUS_SCENE_TIMEOUT_MS).toBeGreaterThan(CDSE_OBJECT_TIMEOUT_MS);
     expect(COPERNICUS_SCENE_TIMEOUT_MS).toBeGreaterThan(EARTH_SCENE_TIMEOUT_MS);
     expect(maxDuration * 1000).toBeGreaterThan(COPERNICUS_SCENE_TIMEOUT_MS);

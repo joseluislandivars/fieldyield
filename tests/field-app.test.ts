@@ -84,7 +84,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(t.cottonDefaults).toContain("Texas");
     expect(Array.from(document.querySelectorAll(".choice[aria-describedby='cotton-defaults'] button"), button => button.textContent)).toEqual([t.texas_nass, t.reference_field]);
     expect(get(".choice[aria-describedby='cotton-defaults'] button[aria-pressed=true]").textContent).toBe(t.reference_field);
-    expect(t.cottonDefaults).toContain(["active crop", "cultivo activo", "cultura ativa"][n]);
+    expect(t.cottonDefaults).toContain(["blank cotton years only", "solo completa años vacíos para algodón", "só preenche anos em branco para algodão"][n]);
     expect(get(".choice[aria-describedby='cotton-defaults']").getAttribute("aria-label")).toBe(t.preset);
     expect(get(".crop-guide summary").textContent).toContain(["cotton", "algodón", "algodão"][n]);
     expect(get(".crop-guide p").textContent).toBe(t.cropGuide);
@@ -313,7 +313,15 @@ it("switches Texas NASS presets with the crop and hides them for soybean and cus
   choose("soybean");
   expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual(["Field"]);
   expect(get(".choice[aria-label='Harvested yield default'] button[aria-pressed=true]").textContent).toBe("Field");
-  expect(historyInputs()[0].placeholder).toBe("912");
+  expect(historyInputs()[0].placeholder).toBe("");
+  expect(get(".primary").hasAttribute("disabled")).toBe(true);
+  expect(cropSelect.compareDocumentPosition(get('input[type="date"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  historyInputs().forEach(input => fill(input, "2100"));
+  expect(get(".primary").hasAttribute("disabled")).toBe(false);
+  choose("custom");
+  expect(historyInputs()[0].value).toBe("");
+  choose("soybean");
+  expect(historyInputs()[0].value).toBe("2100");
   choose("custom");
   expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual(["Field"]);
   choose("cotton");

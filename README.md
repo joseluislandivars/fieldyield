@@ -1,6 +1,6 @@
 # FieldYield
 
-[Open FieldYield in your browser](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw a field or upload a boundary, use Canopy Cover or choose another vegetation index, and enter historical yields. Blank years use the selected default for the active crop. **Cotton Texas NASS** and **Field** are cotton lint. **Sorghum Texas NASS**, **Wheat Texas NASS**, and **Corn Texas NASS** appear only for those crops. Soybean and Custom hide every Texas NASS preset. Field stays the default for cotton.
+[Open FieldYield in your browser](https://fieldyield.apps.grok.bot) to estimate yield from Sentinel-2 imagery and past harvests. Draw or upload a field, choose the crop, planting date and years, then enter past harvests. Canopy Cover is the default vegetation index.
 
 
 Type a place name and choose a suggestion, or enter coordinates. Press Enter to use the highlighted result. Place suggestions come from Photon.
@@ -9,7 +9,7 @@ Type a place name and choose a suggestion, or enter coordinates. Press Enter to 
 
 **FieldYield has been tested only on cotton.** The regression learns from prior harvests, so you can explore other crops. The planting-date rule and seasonal curve may fit them differently.
 
-Choose years when the same crop grew in this field. Enter every historical yield in the same unit. Blank years use the selected default for the active crop. Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
+Choose years when the same crop grew in this field. Enter every historical yield in the same unit. **Field** fills blank cotton years with reference lint yields. Other crops require a yield for every prior year unless you select a matching **Texas NASS** series (cotton, corn, sorghum or winter wheat). Labels below each year identify typed values, references and means. For fields outside Texas, use local harvest records. Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
 
 ## Example output
 
@@ -35,7 +35,7 @@ The [reliability rating](lib/reliability.ts) summarizes fit quality and data cov
 
 ## Display and export
 
-If a chart is labeled as sample data, it does not represent your field.
+The browser streams progress by year and imagery provider. If imagery is unavailable, retry later. Slow providers have separate time budgets. The stream ends within four minutes with a result or an error. API clients should request `application/x-ndjson` or `text/event-stream` for estimates that may exceed the 25-second JSON budget.
 
 The app supports English, Spanish, and Portuguese. [Yield units](lib/yield-units.ts) include `lbs/acre`, `kg/ha`, `@/ha` (15 kg per arroba), `qq/ha` (100 lbs per quintal), or `tm/ha` (1,000 kg per tonne). The browser remembers both choices. **Download PNG** uses the same settings and labels sample data.
 

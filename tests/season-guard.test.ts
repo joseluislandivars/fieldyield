@@ -6,6 +6,8 @@ import { FieldApp } from "@/components/field-app";
 import { messages } from "@/lib/i18n";
 import { POST as yieldPost } from "@/app/api/yield/route";
 
+vi.mock("@/lib/api-access", () => ({ guardApi: async () => null }));
+
 vi.mock("@/components/map-view", () => ({
   MapView: ({ onComplete }: { onComplete: (ring: number[][]) => void }) =>
     createElement("button", { id: "draw", onClick: () => onComplete([[0, 0], [1, 0], [0, 1], [0, 0]]) }),
@@ -119,6 +121,13 @@ describe("two earlier seasons guard in POST /api/yield", () => {
     vi.stubEnv("FIELDYIELD_LOCAL_PREVIEW", "1");
     vi.stubEnv("CURSOR_APP_ID", undefined);
     vi.stubEnv("CURSOR_APP_IDENTITY_ISSUER", undefined);
+  });
+
+  it.each(["soybean", "custom", "corn", "winter_wheat", "sorghum"])("rejects missing field history for %s", async crop => {
+    const response = await post({ crop, plantingLagDays: 30, includedYears: "2022,2023,2024",
+      yields: [1, 2].map(() => ({ year: 2022, lbsPerAcre: 650 })) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: messages.EN.requiredYields });
   });
 
   it.each([

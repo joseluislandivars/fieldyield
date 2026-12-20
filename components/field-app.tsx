@@ -27,7 +27,7 @@ import {
   renderNdviPngSvg,
 } from "@/lib/ndvi-chart";
 import { CROP_LAGS, CUSTOM_LAG_MAX, CUSTOM_LAG_MIN, readPlantingLag, type CropChoice } from "@/lib/planting";
-import { defaultHarvestedYield, nassCropFor, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
+import { MIN_CLEAR_DATES, defaultHarvestedYield, hasYieldDefault, nassCropFor, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
 import {
   DEFAULT_VEGETATION_INDEX,
   VEGETATION_INDEXES,
@@ -96,9 +96,11 @@ export function FieldApp() {
   const [seasonDays, setSeasonDays] = useState("150");
   const [includedYears, setIncludedYears] = useState("");
   const [cloudPercent, setCloudPercent] = useState(DEFAULT_CLOUD_PERCENT);
-  const [yields, setYields] = useState<Record<number, YieldEntry>>({});
+  const [byCrop, setByCrop] = useState<Partial<Record<CropChoice, Record<number, YieldEntry>>>>({});
+  const yields = byCrop[crop] ?? {};
   const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("reference_field");
   const [vegetationIndex, setVegetationIndex] = useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX);
+  const [activity, setActivity] = useState<{ year: number; phase: string; provider: string } | null>(null);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -138,7 +140,9 @@ export function FieldApp() {
     if (value == null) return true;
     return Number.isFinite(value) && value >= 0 && value <= MAX_YIELD;
   }).length;
-  const canEstimate = years.length >= 2 && validYieldSeasons >= 2 && !invalidYield;
+  const allowDefault = hasYieldDefault(yieldDefault, crop);
+  const missing = !allowDefault && history.some(row => row.lbsPerAcre == null);
+  const canEstimate = years.length >= 2 && validYieldSeasons >= 2 && !invalidYield && !missing;
   const request = JSON.stringify({
     polygon: { type: "Polygon", coordinates: [ring] },
     plantingDate, useEnteredPlantingDate: useEnteredDate, crop, plantingLagDays: crop === "custom" ? Number(customLag) : CROP_LAGS[crop], seasonDays: Number(seasonDays), cloudPercent, includedYears,
@@ -182,6 +186,7 @@ export function FieldApp() {
     }
     setBusy(true);
     setProgress(0);
+    setActivity(null);
     setCompleted(null);
     try {
       const response = await fetch("/api/yield", {
@@ -218,8 +223,13 @@ export function FieldApp() {
         for (const line of lines) {
           const trimmed = line.startsWith("data:") ? line.slice(5).trim() : line.trim();
           if (!trimmed) continue;
-          const event = JSON.parse(trimmed) as { type?: string; percent?: number; error?: string } & YieldPayload;
-          if (event.type === "progress" && typeof event.percent === "number") setProgress(event.percent);
+          const event = JSON.parse(trimmed) as { type?: string; percent?: number; year?: number; provider?: string; phase?: string; error?: string } & YieldPayload;
+          if (event.type === "progress" && typeof event.percent === "number") {
+            setProgress(event.percent);
+            if (event.year && event.provider && event.phase) {
+              setActivity({ year: event.year, provider: event.provider, phase: event.phase });
+            }
+          }
           if (event.type === "error") {
             setError(event.error ?? "The estimate did not finish.");
             failed = true;
@@ -356,24 +366,6 @@ export function FieldApp() {
           <summary>{t.cropScope}</summary>
           <p>{t.cropGuide}</p>
         </details>
-        <label className="field">
-          <span className="planting-head">
-            {t.planting}
-            <span className="entered-check">
-              <input type="checkbox" checked={useEnteredDate} onChange={(event) => setUseEnteredDate(event.target.checked)} />
-              {t.useEnteredDate}
-              <InfoTip id="entered-date-help" label={t.info} text={t.enteredHelp} align="end" />
-            </span>
-          </span>
-          <input
-            type="date"
-            value={plantingDate}
-            onChange={(event) => setPlantingDate(event.target.value)}
-          />
-        </label>
-        {useEnteredDate && isIsoDate(plantingDate) ? (
-          <p className="help">{t.usingEntered} · {new Date(plantingDate).toLocaleDateString(t.locale, { dateStyle: "medium", timeZone: "UTC" })}. {t.earlierSatellite}</p>
-        ) : result ? <TargetPlantingNote t={t} payload={result} /> : null}
         <div className="field unit-field">
           <span className="label-with-info">{t.crop}<InfoTip id="crop-help" label={t.info} text={t.cropHelp} /></span>
           <span className="unit-picker">
@@ -399,6 +391,24 @@ export function FieldApp() {
             <input inputMode="numeric" min={CUSTOM_LAG_MIN} max={CUSTOM_LAG_MAX} value={customLag} onChange={(event) => setCustomLag(event.target.value)} />
           </label>
         ) : null}
+        <label className="field">
+          <span className="planting-head">
+            {t.planting}
+            <span className="entered-check">
+              <input type="checkbox" checked={useEnteredDate} onChange={(event) => setUseEnteredDate(event.target.checked)} />
+              {t.useEnteredDate}
+              <InfoTip id="entered-date-help" label={t.info} text={t.enteredHelp} align="end" />
+            </span>
+          </span>
+          <input
+            type="date"
+            value={plantingDate}
+            onChange={(event) => setPlantingDate(event.target.value)}
+          />
+        </label>
+        {useEnteredDate && isIsoDate(plantingDate) ? (
+          <p className="help">{t.usingEntered} · {new Date(plantingDate).toLocaleDateString(t.locale, { dateStyle: "medium", timeZone: "UTC" })}. {t.earlierSatellite}</p>
+        ) : result ? <TargetPlantingNote t={t} payload={result} /> : null}
         <label className="field">
           {t.years}
           <input value={includedYears} placeholder="2020, 2022, 2024" onChange={(event) => setIncludedYears(event.target.value)} />
@@ -449,20 +459,22 @@ export function FieldApp() {
         </div>
         <div className="yield-row">
           {years.map(year => {
-            const preset = defaultHarvestedYield(year, yieldDefault, crop).lbsPerAcre;
+            const preset = allowDefault ? defaultHarvestedYield(year, yieldDefault, crop) : null;
+            const placeholder = preset ? yieldNumber(preset.lbsPerAcre, unit, t.locale, true) : "";
             const entry = yields[year];
             return (
-              <label className="field" key={year}>
+              <label className="field" key={year} data-source={entry?.lbsPerAcre != null ? t.typedSource : !preset ? t.requiredSource
+                : preset.source.endsWith("_mean") ? t.meanSource : yieldDefault === "texas_nass" ? "NASS" : t.refSource}>
                 {year}
                 <input
                   inputMode="decimal"
                   aria-label={`${year} (${unit})`}
-                  title={`${year} · ${yieldInput(entry, unit, t.locale) || yieldNumber(preset, unit, t.locale, true)} ${unit}`}
-                  placeholder={yieldNumber(preset, unit, t.locale, true)}
+                  title={missing && entry?.lbsPerAcre == null ? t.requiredYields : `${year} · ${yieldInput(entry, unit, t.locale) || placeholder} ${unit}`}
+                  placeholder={placeholder}
                   value={yieldInput(entry, unit, t.locale)}
                   onChange={event => {
                     const next = readYield(event.target.value, unit);
-                    setYields(current => ({ ...current, [year]: next }));
+                    setByCrop(current => ({ ...current, [crop]: { ...current[crop], [year]: next } }));
                   }}
                 />
               </label>
@@ -478,8 +490,12 @@ export function FieldApp() {
         >
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
-        {!canEstimate ? <p className="season-guard">{t.needSeasons}</p> : null}
-        {error ? <p className="banner">{notice(error, lang, unit)}</p> : null}
+        {busy && <div role="status" className="satellite-status">
+          {activity && <span className="task-progress">{activity.phase === "planting" ? t.plantingStage : t.seasonStage} · {activity.year} · {activity.provider}</span>}
+          <progress max={100} value={progress} aria-label={t.reading} />
+        </div>}
+        {!canEstimate ? <p className="season-guard">{missing && years.length >= 2 ? t.requiredYields : t.needSeasons}</p> : null}
+        {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
         {result ? <Results lang={lang} unit={unit} payload={result} /> : (
           <div className="stat">
@@ -523,6 +539,8 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
   const estimate = payload.estimate;
   const percent = estimate.percent;
   const through = estimate.percentThroughDay;
+  const target = estimate.curves.find(curve => curve.kind === "current");
+  const fewCurves = estimate.curves.filter(curve => curve.kind === "prior" && curve.ok).length < 2;
   const index = payload.vegetationIndex ?? DEFAULT_VEGETATION_INDEX;
   const indexLabel = indexName(index, t);
   return (
@@ -533,6 +551,9 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
         <div className="stat-value">
           {estimate.predictedLbsPerAcre == null ? t.unavailable : formatYield(estimate.predictedLbsPerAcre, unit, t.locale)}
         </div>
+        {estimate.predictedLbsPerAcre == null && target && target.clearDates < MIN_CLEAR_DATES &&
+          <p className="help">{t.fewDates.replace("{year}", String(target.year)).replace("{count}", String(target.clearDates)).replace("{min}", String(MIN_CLEAR_DATES))}</p>}
+        {estimate.predictedLbsPerAcre == null && fewCurves && <p className="help">{t.fewCurves}</p>}
         {payload.dataSource === "sentinel-2" && <Reliability estimate={estimate} t={t} />}
       </div>
       <div className="stat">

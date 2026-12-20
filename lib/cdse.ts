@@ -1,3 +1,4 @@
+import { satelliteSignal } from "@/lib/satellite-budget";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import proj4 from "proj4";
 import { addDays, type SeasonWindow } from "@/lib/dates";
@@ -75,9 +76,9 @@ export function cdseConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /** Copernicus catalog, range, and object reads. Each budget is long enough for a .jp2 header or tile fetch. */
-export const CDSE_STAC_TIMEOUT_MS = 45_000;
-export const CDSE_RANGE_TIMEOUT_MS = 60_000;
-export const CDSE_OBJECT_TIMEOUT_MS = 90_000;
+export const CDSE_STAC_TIMEOUT_MS = 15_000;
+export const CDSE_RANGE_TIMEOUT_MS = 20_000;
+export const CDSE_OBJECT_TIMEOUT_MS = 25_000;
 
 /** Baseline 04.00 and newer still stores the −1000 digital-number offset. Apply −0.1 once. */
 export function cdseReflectanceOffset(productId: string, stacOffset: number | null): number {
@@ -512,14 +513,14 @@ async function getRange(client: S3Client, key: string, start: number, end: numbe
       Bucket: CDSE_S3_BUCKET,
       Key: key,
       Range: `bytes=${start}-${end}`,
-    }), { abortSignal: AbortSignal.timeout(CDSE_RANGE_TIMEOUT_MS) });
+    }), { abortSignal: satelliteSignal(CDSE_RANGE_TIMEOUT_MS) });
     return readBody(response.Body, end - start + 1);
   });
 }
 
 async function getObject(client: S3Client, key: string): Promise<Uint8Array> {
   return withS3Slot(async () => {
-    const response = await client.send(new GetObjectCommand({ Bucket: CDSE_S3_BUCKET, Key: key }), { abortSignal: AbortSignal.timeout(CDSE_OBJECT_TIMEOUT_MS) });
+    const response = await client.send(new GetObjectCommand({ Bucket: CDSE_S3_BUCKET, Key: key }), { abortSignal: satelliteSignal(CDSE_OBJECT_TIMEOUT_MS) });
     const size = Number(response.ContentLength ?? 0);
     if (size > MAX_OBJECT_BYTES) throw Object.assign(new Error("object-too-large"), { code: "object-too-large" });
     return readBody(response.Body, size || MAX_OBJECT_BYTES);
@@ -732,7 +733,7 @@ async function stacPages(body: unknown): Promise<StacFeature[]> {
       method: payload ? "POST" : "GET",
       headers: payload ? { "content-type": "application/json", accept: "application/geo+json" } : { accept: "application/geo+json" },
       body: payload ?? undefined,
-      signal: AbortSignal.timeout(CDSE_STAC_TIMEOUT_MS),
+      signal: satelliteSignal(CDSE_STAC_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error("stac");
     const parsed = (await response.json()) as { features?: StacFeature[]; links?: { rel?: string; href?: string }[] };

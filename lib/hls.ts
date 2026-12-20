@@ -1,3 +1,4 @@
+import { readScene, prioritizeScenes, satelliteMetrics, satelliteSignal } from "@/lib/satellite-budget";
 /**
  * NASA HLS Landsat (HLSL30 v2.0, 30 m) gap-filling for FieldYield.
  *
@@ -430,7 +431,7 @@ export async function searchHlsScenes(span: { start: string; end: string }, ring
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/geo+json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
+    signal: satelliteSignal(20_000),
   });
   if (!response.ok) throw new Error("hls-search");
   const parsed = (await response.json()) as { features?: HlsFeature[] };
@@ -463,7 +464,7 @@ class HlsAuthError extends Error {}
 
 async function openHlsImage(href: string, token: string) {
   try {
-    const tiff = await fromUrl(href, { headers: { Authorization: "Bearer " + token } }, AbortSignal.timeout(HLS_TIMEOUT_MS));
+    const tiff = await fromUrl(href, { headers: { Authorization: "Bearer " + token } }, satelliteSignal(HLS_TIMEOUT_MS));
     return await tiff.getImage();
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
@@ -492,6 +493,7 @@ function projectRing(ring: LngLat[], epsg: number): LngLat[] {
 
 async function readBandWindow(image: Awaited<ReturnType<typeof openHlsImage>>, window: [number, number, number, number], nearest: boolean): Promise<ArrayLike<number>> {
   const raster = await image.readRasters({
+    signal: satelliteSignal(),
     window,
     width: window[2] - window[0],
     height: window[3] - window[1],
@@ -548,7 +550,16 @@ async function readSceneGrids(scene: HlsScene, ring: LngLat[], buffer: LngLat[] 
     ring: projected,
     buffer: projectedBuffer,
   };
+  // A window can include clear pixels outside the field. Only count pixels inside.
+  let usable = false;
+  for (let i = 0; i < grids.fmask.length; i++) {
+    if (!hlsFmaskClear(Number(grids.fmask[i]))) continue;
+    const { x, y } = pixelAt(grids.frame, i % grids.frame.width, Math.floor(i / grids.frame.width));
+    if (pointInRing(x, y, grids.buffer ?? grids.ring)) { usable = true; break; }
+  }
+  if (!usable) return null;
   for (const band of ["blue", "green", "red", "nir"] as const) {
+    satelliteSignal()?.throwIfAborted();
     const href = hrefs[band];
     if (!href) continue;
     const image = await openHlsImage(href, token);
@@ -572,6 +583,22 @@ async function pool<T, R>(items: T[], limit: number, task: (item: T) => Promise<
   return results;
 }
 
+async function gapScenes(span: { start: string; end: string }, ring: LngLat[], clear: string[]) {
+  const start = Date.now();
+  const token = await getEarthdataToken();
+  satelliteSignal()?.throwIfAborted();
+  const metrics = satelliteMetrics();
+  if (metrics) {
+    metrics.tokenMs = Date.now() - start;
+    metrics.tokenReady = !!token;
+  }
+  if (!token) return [];
+  const candidates = await searchHlsScenes(span, ring);
+  const scenes = prioritizeScenes(candidates.filter(scene => scene.cloud <= HLS_SEARCH_CLOUD_CAP), span, clear);
+  if (metrics) metrics.scenes = scenes.length;
+  return scenes;
+}
+
 /** Runs one scene read, refreshing the token once after an authorization failure. */
 async function withToken<T>(read: (token: string) => Promise<T>): Promise<T> {
   const token = await getEarthdataToken();
@@ -580,6 +607,7 @@ async function withToken<T>(read: (token: string) => Promise<T>): Promise<T> {
     return await read(token);
   } catch (error) {
     if (!(error instanceof HlsAuthError)) throw error;
+    satelliteSignal()?.throwIfAborted();
     const fresh = await getEarthdataToken({ forceRefresh: true });
     if (!fresh) throw error;
     return read(fresh);
@@ -592,21 +620,23 @@ function warnHls(stage: string, error: unknown): void {
 }
 
 /** Clear HLSL30 planting samples for one search window. Any failure returns an empty list. */
-export async function hlsPlantingSamples(span: { start: string; end: string }, ring: LngLat[], buffer: LngLat[]): Promise<MsaviSample[]> {
+export async function hlsPlantingSamples(span: { start: string; end: string }, ring: LngLat[], buffer: LngLat[], clear: string[] = []): Promise<MsaviSample[]> {
   if (!hlsConfigured() || !fieldFitsHlsPixel(ring)) return [];
   try {
-    if (!(await getEarthdataToken())) return [];
-    const scenes = (await searchHlsScenes(span, ring)).filter((scene) => scene.cloud <= HLS_SEARCH_CLOUD_CAP);
+    const scenes = await gapScenes(span, ring, clear);
     const reads = await pool(scenes, HLS_SCENE_CONCURRENCY, async (scene) => {
       try {
-        const grids = await withToken((token) => readSceneGrids(scene, ring, buffer, { red: true, nir: true }, token));
+        const grids = await readScene(22_000, () => withToken((token) => readSceneGrids(scene, ring, buffer, { red: true, nir: true }, token)));
         const stats = grids ? hlsPlantingMsavi(grids) : null;
         return stats ? { date: scene.date, msavi2: stats.median } : null;
       } catch {
         return null;
       }
     });
-    return reads.filter((row): row is MsaviSample => row != null);
+    const samples = reads.filter((row): row is MsaviSample => row != null);
+    const metrics = satelliteMetrics();
+    if (metrics) metrics.added = new Set(samples.map(sample => sample.date)).size;
+    return samples;
   } catch (error) {
     warnHls("planting", error);
     return [];
@@ -616,15 +646,14 @@ export async function hlsPlantingSamples(span: { start: string; end: string }, r
 export type HlsSeasonSample = { date: string; value: number; fieldCloudPercent: number };
 
 /** Clear HLSL30 season samples for one index. Any failure, or MTCI, returns an empty list. */
-export async function hlsSeasonSamples(span: { start: string; end: string }, ring: LngLat[], index: VegetationIndex, cloudPercent: number): Promise<HlsSeasonSample[]> {
+export async function hlsSeasonSamples(span: { start: string; end: string }, ring: LngLat[], index: VegetationIndex, cloudPercent: number, clear: string[] = []): Promise<HlsSeasonSample[]> {
   if (index === "mtci" || !hlsConfigured() || !fieldFitsHlsPixel(ring)) return [];
   try {
-    if (!(await getEarthdataToken())) return [];
     const bands: Bands = index === "canopeo" || index === "exg" ? { blue: true, green: true, red: true } : index === "gndvi" ? { green: true, nir: true } : { red: true, nir: true };
-    const scenes = (await searchHlsScenes(span, ring)).filter((scene) => scene.cloud <= HLS_SEARCH_CLOUD_CAP);
+    const scenes = await gapScenes(span, ring, clear);
     const reads = await pool(scenes, HLS_SCENE_CONCURRENCY, async (scene) => {
       try {
-        const grids = await withToken((token) => readSceneGrids(scene, ring, null, bands, token));
+        const grids = await readScene(22_000, () => withToken((token) => readSceneGrids(scene, ring, null, bands, token)));
         const stats = grids ? hlsSeasonIndex(grids, index) : null;
         if (!stats || stats.fieldCloudPercent > cloudPercent) return null;
         return { date: scene.date, value: stats.mean, fieldCloudPercent: stats.fieldCloudPercent };
@@ -638,6 +667,8 @@ export async function hlsSeasonSamples(span: { start: string; end: string }, rin
       const current = byDate.get(row.date);
       if (!current || row.fieldCloudPercent < current.fieldCloudPercent) byDate.set(row.date, row);
     }
+    const metrics = satelliteMetrics();
+    if (metrics) metrics.added = byDate.size;
     return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   } catch (error) {
     warnHls("season", error);

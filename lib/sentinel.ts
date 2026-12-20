@@ -1,3 +1,4 @@
+import { readScene, prioritizeScenes, providerRead, satelliteMetrics, satelliteSignal } from "@/lib/satellite-budget";
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
 import { cdseConfigured, readCdseFieldSamples, readCdseSceneStats, safeCdseDiagnostic, searchCdsePlantingScenes, searchCdseScenes, type CdseScene, type SceneGrid } from "@/lib/cdse";
@@ -37,7 +38,7 @@ const PLANTING_YEAR_CONCURRENCY = 2;
 /** Earth Search COG window reads. */
 export const EARTH_SCENE_TIMEOUT_MS = 25_000;
 /** Copernicus .jp2 fetch and decode for one scene, including several band reads. */
-export const COPERNICUS_SCENE_TIMEOUT_MS = 120_000;
+export const COPERNICUS_SCENE_TIMEOUT_MS = 30_000;
 const FIELD_SAMPLE_LONG_SIDE = 400;
 const CLEAR_SCL = new Set([2, 4, 5, 6, 7]);
 
@@ -212,7 +213,10 @@ export async function fetchSeasonObservations(
   index: VegetationIndex = DEFAULT_VEGETATION_INDEX,
 ): Promise<SeasonFetch> {
   try {
-    const earth = await readSeasonSource(window, ring, cloudPercent, cache, index, false);
+    const activity = { year: window.year, phase: "season" as const };
+    const empty: SeasonRead = { observations: [], upstreamError: true, note: "The satellite catalog did not respond.", sceneCount: 0, searchFailed: true };
+    const earth = await providerRead({ ...activity, provider: "Earth Search" }, 50_000,
+      () => readSeasonSource(window, ring, cloudPercent, cache, index, false), empty);
     const missed = earthSearchMissedSeason({
       searchFailed: earth.searchFailed,
       sceneCount: earth.sceneCount,
@@ -220,7 +224,8 @@ export async function fetchSeasonObservations(
     });
     const sentinel = !missed || !cdseConfigured()
       ? seasonResult(earth)
-      : seasonResult(await readSeasonSource(window, ring, cloudPercent, cache, index, true));
+      : seasonResult(await providerRead({ ...activity, provider: "Copernicus" }, 35_000,
+        () => readSeasonSource(window, ring, cloudPercent, cache, index, true), earth));
     return await fillSeasonGapsWithHls(window, ring, cloudPercent, index, sentinel);
   } catch (error) {
     if (error instanceof UserError) throw error;
@@ -242,7 +247,8 @@ async function fillSeasonGapsWithHls(
   const sentinelDates = sentinel.observations.map((row) => addDays(window.start, row.day));
   if (!seasonNeedsHls(sentinelDates, { start: window.start, end: window.end }, index)) return sentinel;
   try {
-    const hls = await hlsSeasonSamples({ start: window.start, end: window.end }, ring, index, cloudPercent);
+    const hls = await providerRead({ year: window.year, phase: "season", provider: "NASA HLS" }, 35_000,
+      () => hlsSeasonSamples(window, ring, index, cloudPercent, sentinelDates), []);
     if (hls.length === 0) return sentinel;
     const merged = mergePreferSentinel(
       sentinel.observations.map((row) => ({ date: addDays(window.start, row.day), ndvi: row.ndvi })),
@@ -281,6 +287,7 @@ async function readSeasonSource(
   let scenes: Scene[];
   try {
     scenes = await searchScenes(window, ring, cloudPercent, useCdse, index);
+    if (useCdse) scenes = prioritizeScenes(scenes, window);
   } catch (error) {
     if (error instanceof UserError) throw error;
     if (!useCdse) {
@@ -292,9 +299,11 @@ async function readSeasonSource(
     return { observations: [], upstreamError: false, note: null, searchFailed: false, sceneCount: 0 };
   }
   const span = daysBetween(window.start, window.end);
+  const metrics = satelliteMetrics();
+  if (metrics) metrics.scenes = scenes.length;
   const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
     try {
-      const zonal = await withTimeout(readYieldNdvi(scene, ring, cloudPercent, cache, index), sceneTimeoutMs(scene));
+      const zonal = await readScene(sceneTimeoutMs(scene), () => readYieldNdvi(scene, ring, cloudPercent, cache, index));
       if (!zonal) return { status: "fail" as const, detail: safeCdseDiagnostic({ name: "Error", message: "empty-scene-read" }, "scene-read", "unknown") };
       if (zonal.status !== "ok") return { status: "drop" as const };
       const day = daysBetween(window.start, scene.date);
@@ -353,7 +362,12 @@ export async function resolvePlantingDates(
   const buffer = insetPolygon(ring, FIELD_BUFFER_METERS) ?? ring;
   const detected = new Map<number, string | null>();
   const found = await pool(years, PLANTING_YEAR_CONCURRENCY, async (year) => {
-    if (useEnteredDate && entered && year === targetYear) return [year, entered] as const;
+    satelliteSignal()?.throwIfAborted();
+    if (useEnteredDate && entered && year === targetYear) {
+      onProgress?.({ year, stage: "planting-search" });
+      onProgress?.({ year, stage: "planting-estimate" });
+      return [year, entered] as const;
+    }
     try {
       return [year, await detectYear(year, entered, ring, buffer, cache, onProgress, plantingLagDays)] as const;
     } catch (error) {
@@ -378,13 +392,20 @@ async function detectYear(
   let searched = false;
   let estimated = false;
   try {
-    const earth = await searchPlantingScenes(year, enteredDate, ring, false, plantingLagDays);
-    let scenes = earth.scenes;
-    let samples = earth.searchFailed ? [] : await readPlantingSamples(scenes, ring, buffer, cache);
-    if (earthSearchMissedPlanting({ searchFailed: earth.searchFailed, sceneCount: scenes.length, sampleCount: samples.length }) && cdseConfigured()) {
-      const fallback = await searchPlantingScenes(year, enteredDate, ring, true, plantingLagDays);
-      scenes = fallback.scenes;
-      samples = fallback.searchFailed ? [] : await readPlantingSamples(scenes, ring, buffer, cache);
+    const read = (useCdse: boolean) => providerRead(
+      { year, phase: "planting", provider: useCdse ? "Copernicus" : "Earth Search" },
+      useCdse ? 32_000 : 28_000,
+      async () => {
+        const { scenes, searchFailed } = await searchPlantingScenes(year, enteredDate, ring, useCdse, plantingLagDays);
+        const samples = searchFailed ? [] : await readPlantingSamples(scenes, ring, buffer, cache);
+        return { samples, sceneCount: scenes.length, searchFailed };
+      },
+      { samples: [] as MsaviSample[], sceneCount: 0, searchFailed: true },
+    );
+    const earth = await read(false);
+    let samples = earth.samples;
+    if (earthSearchMissedPlanting({ ...earth, sampleCount: samples.length }) && cdseConfigured()) {
+      samples = (await read(true)).samples;
     }
     searched = true;
     onProgress?.({ year, stage: "planting-search" });
@@ -412,7 +433,8 @@ async function fillPlantingGapsWithHls(
   const window = plantingSearchWindow(year, enteredDate, plantingLagDays);
   if (!window || !plantingNeedsHls(samples.map((sample) => sample.date), window)) return samples;
   try {
-    const hls = await hlsPlantingSamples(window, ring, buffer);
+    const hls = await providerRead({ year, phase: "planting", provider: "NASA HLS" }, 30_000,
+      () => hlsPlantingSamples(window, ring, buffer, samples.map(sample => sample.date)), []);
     return mergePreferSentinel(samples, hls);
   } catch {
     return samples;
@@ -425,9 +447,11 @@ async function readPlantingSamples(
   buffer: LngLat[],
   cache: SceneCache,
 ): Promise<MsaviSample[]> {
+  const metrics = satelliteMetrics();
+  if (metrics) metrics.scenes = scenes.length;
   const reads = await pool(scenes, SCENE_CONCURRENCY, async (scene) => {
     try {
-      const stats = await withTimeout(readPlantingStats(scene, ring, buffer, cache), sceneTimeoutMs(scene));
+      const stats = await readScene(sceneTimeoutMs(scene), () => readPlantingStats(scene, ring, buffer, cache));
       if (!stats?.msavi) return null;
       return { date: scene.date, msavi2: stats.msavi.median };
     } catch (error) {
@@ -444,7 +468,7 @@ async function searchPlantingScenes(year: number, enteredDate: string, ring: Lng
   try {
     if (useCdse) {
       const scenes = await searchCdsePlantingScenes(span, ring, PLANTING_CLOUD_CAP);
-      return { scenes: scenes.map((scene) => ({ ...scene, baseline: 0, processed: "" })), searchFailed: false };
+      return { scenes: prioritizeScenes(scenes, span).map((scene) => ({ ...scene, baseline: 0, processed: "" })), searchFailed: false };
     }
     const [collection1, legacy] = await Promise.all([
       searchEarthPlanting("sentinel-2-c1-l2a", span, ring).catch(() => null),
@@ -540,7 +564,7 @@ async function earthPages(body: unknown): Promise<EarthFeature[]> {
       method: payload ? "POST" : "GET",
       headers: payload ? { "content-type": "application/json", accept: "application/geo+json" } : { accept: "application/geo+json" },
       body: payload ?? undefined,
-      signal: AbortSignal.timeout(20_000),
+      signal: satelliteSignal(20_000),
     });
     if (!response.ok) throw new Error("stac");
     const parsed = (await response.json()) as { features?: EarthFeature[]; links?: { rel?: string; href?: string }[] };
@@ -987,7 +1011,7 @@ async function readEarthStats(
 }
 
 async function openImage(href: string) {
-  const tiff = await fromUrl(href);
+  const tiff = await fromUrl(href, {}, satelliteSignal());
   return tiff.getImage();
 }
 
@@ -1002,6 +1026,7 @@ async function readWindow(
   resampleMethod: "bilinear" | "nearest" = "bilinear",
 ): Promise<ArrayLike<number>> {
   const raster = await image.readRasters({
+    signal: satelliteSignal(),
     window: [left, top, right, bottom],
     width,
     height,
@@ -1059,22 +1084,6 @@ async function pool<T, R>(items: T[], limit: number, task: (item: T) => Promise<
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
   return results;
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
 }
 
 function clamp(value: number, min: number, max: number): number {
