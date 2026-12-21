@@ -1058,7 +1058,3 @@ td.num {
 
 /* Header pill: same design as Parcel and Plot. */
 .brand-bar { justify-content: space-between; border-radius: 24px; line-height: 1.5; }
-.brand-bar p { line-height: 1.25; }
-@media (max-width: 899px), (max-height: 580px) {
-  .brand-bar p { display: none; }
-}

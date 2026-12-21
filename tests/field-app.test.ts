@@ -65,7 +65,10 @@ it("keeps the year labels above their inputs in one grid row", () => {
 });
 
 it("starts in English and switches labels, validation and map tools in place", () => {
+  expect(get(".brand-bar").textContent).toContain("FieldYield");
+  expect(get(".brand-bar").querySelector("p")).toBeNull();
   expect(get('.brand-bar [aria-pressed=true]').textContent).toBe("EN");
+  expect(Array.from(document.querySelectorAll(".brand-bar .languages button"), button => button.textContent)).toEqual(["EN", "ES", "PT"]);
   click(".primary");
   for (const [n, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${n + 1})`);
