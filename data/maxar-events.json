@@ -1,0 +1,775 @@
+{
+  "generatedAt": "2026-11-30T15:58:08.258Z",
+  "events": [
+    {
+      "id": "Morocco-Flooding-Dec-2025",
+      "title": "Safi Morocco Flooding December 2025",
+      "bbox": [
+        -9.32278100149308,
+        32.21880701958721,
+        -9.137089245919716,
+        32.3601306491654
+      ],
+      "start": "2025-11-11T11:30:25.000Z",
+      "end": "2025-12-18T11:22:04.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Morocco-Flooding-Dec-2025/collection.json"
+    },
+    {
+      "id": "Cyclone-Ditwah-Sri-Lanka-Nov-2025",
+      "title": "Cyclone Ditwah Sri Lanka November 2025",
+      "bbox": [
+        79.75553145667077,
+        5.969530444919521,
+        80.19893590806898,
+        7.528870833079978
+      ],
+      "start": "2025-01-17T05:06:44.000Z",
+      "end": "2025-12-05T08:00:38.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Cyclone-Ditwah-Sri-Lanka-Nov-2025/collection.json"
+    },
+    {
+      "id": "Cyclone-Senyar-Thailand-Nov-2025",
+      "title": "Cyclone Senyar Thailand November 2025",
+      "bbox": [
+        100.327394215267,
+        6.487972607522254,
+        100.78337415219211,
+        7.180335953909101
+      ],
+      "start": "2025-12-01T03:33:47.000Z",
+      "end": "2025-12-01T03:41:46.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Cyclone-Senyar-Thailand-Nov-2025/collection.json"
+    },
+    {
+      "id": "Cyclone-Senyar-Indonesia-Nov-2025",
+      "title": "Cyclone Senyar Indonesia November 2025",
+      "bbox": [
+        98.88575247048476,
+        1.61732403337519,
+        99.16720799064352,
+        1.907925055651603
+      ],
+      "start": "2025-11-30T06:42:49.000Z",
+      "end": "2025-11-30T06:42:50.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Cyclone-Senyar-Indonesia-Nov-2025/collection.json"
+    },
+    {
+      "id": "Typhoon-Kalmaegi-Nov-2025",
+      "title": "Typhoons Kalmaegi and Fung-wong November 2025",
+      "bbox": [
+        107.79897899379613,
+        6.98649637565843,
+        125.80352314354054,
+        18.95151133016834
+      ],
+      "start": "2025-03-04T02:14:02.000Z",
+      "end": "2025-11-14T02:17:44.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Typhoon-Kalmaegi-Nov-2025/collection.json"
+    },
+    {
+      "id": "Hurricane-Melissa-Oct-2025",
+      "title": "Hurricane Melissa October 2025",
+      "bbox": [
+        -78.95731036656554,
+        17.38232594,
+        -70.76681396,
+        22.78060282
+      ],
+      "start": "2022-10-13T15:53:19.000Z",
+      "end": "2025-11-09T15:53:51.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Hurricane-Melissa-Oct-2025/collection.json"
+    },
+    {
+      "id": "Texas-Flooding-July-2025",
+      "title": "Texas Flooding July 2025",
+      "bbox": [
+        -99.4635514969267,
+        29.939571224187098,
+        -99.0243797814747,
+        30.14723911258448
+      ],
+      "start": "2025-07-08T17:33:56.000Z",
+      "end": "2025-07-09T17:30:46.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Texas-Flooding-July-2025/collection.json"
+    },
+    {
+      "id": "Nigeria-Flooding-May-2025",
+      "title": "Nigeria Flooding May 2025",
+      "bbox": [
+        5.00538615,
+        9.24800223,
+        5.1018944,
+        9.34266009
+      ],
+      "start": "2023-10-09T10:14:02.000Z",
+      "end": "2025-06-02T10:24:19.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Nigeria-Flooding-May-2025/collection.json"
+    },
+    {
+      "id": "Earthquake-Myanmar-March-2025",
+      "title": "Myanmar Earthquake 2025",
+      "bbox": [
+        95.857896,
+        13.73262666,
+        100.60937592,
+        21.98737334
+      ],
+      "start": "2025-02-02T03:44:47.000Z",
+      "end": "2025-04-04T07:03:38.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Earthquake-Myanmar-March-2025/collection.json"
+    },
+    {
+      "id": "WildFires-LosAngeles-Jan-2025",
+      "title": "Los Angeles Wildfires 2025",
+      "bbox": [
+        -118.83595849685837,
+        33.94834763200993,
+        -117.96801495199365,
+        34.38301736
+      ],
+      "start": "2024-12-14T18:39:04.000Z",
+      "end": "2025-01-20T18:32:44.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/WildFires-LosAngeles-Jan-2025/collection.json"
+    },
+    {
+      "id": "Cyclone-Chido-Dec15",
+      "title": "Cyclone Chido 2024",
+      "bbox": [
+        40.47086003,
+        -13.04737334,
+        49.34516075,
+        -11.65508444
+      ],
+      "start": "2024-05-23T07:18:23.000Z",
+      "end": "2025-01-01T07:22:22.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Cyclone-Chido-Dec15/collection.json"
+    },
+    {
+      "id": "Vanuatu-Earthquake-Dec17",
+      "title": "Vanuatu Earthquake 2024",
+      "bbox": [
+        168.27284203,
+        -17.78491556,
+        168.36715797,
+        -17.69508444
+      ],
+      "start": "2024-09-21T23:05:30.000Z",
+      "end": "2024-12-02T23:03:43.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Vanuatu-Earthquake-Dec17/collection.json"
+    },
+    {
+      "id": "Floods-Spain-Oct24",
+      "title": "Floods Spain Oct24",
+      "bbox": [
+        -2.18592147,
+        38.292627,
+        -0.30273657,
+        39.52737334
+      ],
+      "start": "2024-03-14T11:15:15.000Z",
+      "end": "2024-11-10T11:01:43.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Floods-Spain-Oct24/collection.json"
+    },
+    {
+      "id": "HurricaneMilton-Oct24",
+      "title": "Hurricane Milton",
+      "bbox": [
+        -82.94560031564598,
+        26.913851005182355,
+        -82.19087652381492,
+        28.516231780133698
+      ],
+      "start": "2023-11-04T16:29:15.000Z",
+      "end": "2024-10-10T16:26:38.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/HurricaneMilton-Oct24/collection.json"
+    },
+    {
+      "id": "HurricaneHelene-Oct24",
+      "title": "Hurricane Helene",
+      "bbox": [
+        -85.892966,
+        29.095084,
+        -81.56043235039225,
+        38.352289
+      ],
+      "start": "2019-11-09T16:12:05.000Z",
+      "end": "2024-10-06T16:34:55.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/HurricaneHelene-Oct24/collection.json"
+    },
+    {
+      "id": "Nepal-Floods-Sept-2024",
+      "title": "Nepal Flooding 2024",
+      "bbox": [
+        83.8904989907882,
+        26.351944,
+        87.294444,
+        27.785486
+      ],
+      "start": "2022-03-26T04:54:40.000Z",
+      "end": "2024-10-06T05:12:36.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Nepal-Floods-Sept-2024/collection.json"
+    },
+    {
+      "id": "Belize-Wildfires-June24",
+      "title": "Belize Wildfires",
+      "bbox": [
+        -89.164352,
+        16.829557,
+        -88.8117950520712,
+        17.104237
+      ],
+      "start": "2019-08-29T16:48:24.000Z",
+      "end": "2024-06-03T16:15:09.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Belize-Wildfires-June24/collection.json"
+    },
+    {
+      "id": "PNG-Landslide-June24",
+      "title": "Papua New Guinea Landslide",
+      "bbox": [
+        143.29639861,
+        -5.48321185,
+        143.45098896,
+        -5.27895649
+      ],
+      "start": "2023-06-27T00:40:13.000Z",
+      "end": "2024-05-27T00:42:42.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/PNG-Landslide-June24/collection.json"
+    },
+    {
+      "id": "Brazil-Flooding-May24",
+      "title": "Brazil Flooding",
+      "bbox": [
+        -52.831604,
+        -30.310719,
+        -50.9704,
+        -29.096977
+      ],
+      "start": "2018-12-17T13:45:15.000Z",
+      "end": "2024-05-17T14:01:42.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Brazil-Flooding-May24/collection.json"
+    },
+    {
+      "id": "Kenya-Flooding-May24",
+      "title": "Kenya Flooding",
+      "bbox": [
+        36.72409341196265,
+        -1.384613283034661,
+        36.973072682788356,
+        -1.14065077830253
+      ],
+      "start": "2023-11-30T08:00:58.000Z",
+      "end": "2024-05-11T07:34:02.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Kenya-Flooding-May24/collection.json"
+    },
+    {
+      "id": "Nigeria-Floods-Sept-2024",
+      "title": "Nigeria Flooding 2024",
+      "bbox": [
+        13.12013596,
+        11.76555663,
+        13.25763376,
+        11.87959619
+      ],
+      "start": "2024-01-12T09:33:15.000Z",
+      "end": "2024-03-25T09:39:24.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Nigeria-Floods-Sept-2024/collection.json"
+    },
+    {
+      "id": "SmokeHouseCreek-Wildfires-Texas-Mar24",
+      "title": "Smokehouse Creek Wildfires",
+      "bbox": [
+        -101.680559,
+        35.462426,
+        -100.318459,
+        36.577739
+      ],
+      "start": "2021-07-31T17:39:11.000Z",
+      "end": "2024-03-04T17:35:41.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/SmokeHouseCreek-Wildfires-Texas-Mar24/collection.json"
+    },
+    {
+      "id": "Japan-Earthquake-Jan-2024",
+      "title": "Japan Earthquake Jan 2024",
+      "bbox": [
+        136.58410644,
+        36.50512695,
+        139.08691406,
+        37.89489746
+      ],
+      "start": "2023-08-29T01:48:32.000Z",
+      "end": "2024-01-02T04:34:50.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Japan-Earthquake-Jan-2024/collection.json"
+    },
+    {
+      "id": "Nepal-Earthquake-Nov-2023",
+      "title": "Nepal Earthquake",
+      "bbox": [
+        81.66526377958228,
+        28.29174137242039,
+        82.79766488151817,
+        29.297808910003752
+      ],
+      "start": "2014-12-04T05:32:05.000Z",
+      "end": "2023-11-09T05:04:10.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Nepal-Earthquake-Nov-2023/collection.json"
+    },
+    {
+      "id": "Nepal-Earthquake-Apr-2015",
+      "title": "Nepal Earthquake Apr 2015",
+      "bbox": [
+        85.454495,
+        28.16,
+        85.61,
+        28.26000552
+      ],
+      "start": "2023-10-25T04:57:18.000Z",
+      "end": "2023-10-25T04:57:20.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Nepal-Earthquake-Apr-2015/collection.json"
+    },
+    {
+      "id": "India-Floods-Oct-2023",
+      "title": "North India Floods",
+      "bbox": [
+        88.099938,
+        27.115112,
+        88.6861707583004,
+        27.98493345
+      ],
+      "start": "2022-03-07T04:53:47.000Z",
+      "end": "2023-10-06T05:04:41.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/India-Floods-Oct-2023/collection.json"
+    },
+    {
+      "id": "Libya-Floods-Sept-2023",
+      "title": "Libya Floods",
+      "bbox": [
+        19.491593993072726,
+        30.386511030858326,
+        22.726488018445597,
+        32.911115
+      ],
+      "start": "2023-01-22T09:24:17.000Z",
+      "end": "2023-09-22T09:24:38.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Libya-Floods-Sept-2023/collection.json"
+    },
+    {
+      "id": "Morocco-Earthquake-Sept-2023",
+      "title": "Morocco Earthquake",
+      "bbox": [
+        -9.723463664434584,
+        30.14696552,
+        -6.85710386,
+        32.42077225
+      ],
+      "start": "2010-06-02T11:32:07.000Z",
+      "end": "2023-09-11T11:08:54.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Morocco-Earthquake-Sept-2023/collection.json"
+    },
+    {
+      "id": "Hurricane-Idalia-Florida-Aug23",
+      "title": "Hurricane Idalia",
+      "bbox": [
+        -83.86361384331083,
+        28.746212050241883,
+        -82.404235,
+        30.23155
+      ],
+      "start": "2017-10-20T16:35:02.000Z",
+      "end": "2023-08-30T19:19:59.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Hurricane-Idalia-Florida-Aug23/collection.json"
+    },
+    {
+      "id": "NWT-Canada-Aug-23",
+      "title": "Northwest Territories Fires",
+      "bbox": [
+        -119.71523038767674,
+        49.78177374683139,
+        -114.24685841311283,
+        62.54185420540618
+      ],
+      "start": "2023-08-08T19:00:54.000Z",
+      "end": "2023-08-21T19:06:38.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/NWT-Canada-Aug-23/collection.json"
+    },
+    {
+      "id": "Maui-Hawaii-fires-Aug-23",
+      "title": "Maui Fires",
+      "bbox": [
+        -156.7541149008616,
+        20.61864421171153,
+        -156.23880228630824,
+        21.03020549865336
+      ],
+      "start": "2023-08-09T21:10:34.000Z",
+      "end": "2023-08-12T21:18:20.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Maui-Hawaii-fires-Aug-23/collection.json"
+    },
+    {
+      "id": "shovi-georgia-landslide-8Aug23",
+      "title": "Shovi Landslide",
+      "bbox": [
+        43.60888672,
+        42.6506958,
+        43.785276,
+        42.778842
+      ],
+      "start": "2011-09-19T08:15:02.000Z",
+      "end": "2023-08-08T07:46:56.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/shovi-georgia-landslide-8Aug23/collection.json"
+    },
+    {
+      "id": "Iceland-Volcano_Eruption-Dec-2023",
+      "title": "Iceland Volcano",
+      "bbox": [
+        -22.574548310651906,
+        63.756912115974025,
+        -22.237086354990776,
+        64.09518067
+      ],
+      "start": "2023-07-08T13:11:21.000Z",
+      "end": "2023-07-08T13:11:29.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Iceland-Volcano_Eruption-Dec-2023/collection.json"
+    },
+    {
+      "id": "Emilia-Romagna-Italy-flooding-may23",
+      "title": "Emilia Romagna Italy Flooding",
+      "bbox": [
+        11.486376265966378,
+        43.78329841260962,
+        12.710788,
+        44.53512165841268
+      ],
+      "start": "2015-05-28T09:58:35.000Z",
+      "end": "2023-05-23T10:24:11.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Emilia-Romagna-Italy-flooding-may23/collection.json"
+    },
+    {
+      "id": "BayofBengal-Cyclone-Mocha-May-23",
+      "title": "Bay of Bengal Cyclone Mocha 2023",
+      "bbox": [
+        91.831615,
+        19.982078842323997,
+        92.97426268500965,
+        21.666101
+      ],
+      "start": "2023-01-03T04:30:17.000Z",
+      "end": "2023-05-22T04:35:25.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/BayofBengal-Cyclone-Mocha-May-23/collection.json"
+    },
+    {
+      "id": "Kalehe-DRC-Flooding-5-8-23",
+      "title": "Kalehe DRC Flooding 2023",
+      "bbox": [
+        28.82295780080276,
+        -2.105483869772565,
+        28.957520188710433,
+        -1.949697
+      ],
+      "start": "2023-04-10T08:41:23.000Z",
+      "end": "2023-05-12T08:24:47.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Kalehe-DRC-Flooding-5-8-23/collection.json"
+    },
+    {
+      "id": "Kahramanmaras-turkey-earthquake-23",
+      "title": "Turkey and Syria Earthquake 2023",
+      "bbox": [
+        35.302597,
+        35.875122,
+        40.310497,
+        38.47292570695286
+      ],
+      "start": "2021-02-28T08:10:22.000Z",
+      "end": "2023-03-11T08:29:15.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Kahramanmaras-turkey-earthquake-23/collection.json"
+    },
+    {
+      "id": "New-Zealand-Flooding23",
+      "title": "New Zealand Flooding 2023",
+      "bbox": [
+        174.592895,
+        -36.795493,
+        174.771881,
+        -36.695413
+      ],
+      "start": "2022-11-01T22:36:52.000Z",
+      "end": "2023-02-08T22:44:18.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/New-Zealand-Flooding23/collection.json"
+    },
+    {
+      "id": "Indonesia-Earthquake22",
+      "title": "Indonesia Earthquake22",
+      "bbox": [
+        106.904733,
+        -6.978462,
+        107.175293,
+        -6.775085
+      ],
+      "start": "2021-07-04T03:22:31.000Z",
+      "end": "2022-11-28T03:24:19.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Indonesia-Earthquake22/collection.json"
+    },
+    {
+      "id": "pakistan-flooding22",
+      "title": "Pakistan Flooding",
+      "bbox": [
+        66.311256,
+        24.72937,
+        73.308334,
+        35.92242
+      ],
+      "start": "2019-11-29T06:22:38.000Z",
+      "end": "2022-10-11T06:18:37.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/pakistan-flooding22/collection.json"
+    },
+    {
+      "id": "Hurricane-Ian-9-26-2022",
+      "title": "Hurricane Ian 9-26-2022",
+      "bbox": [
+        -83.901156,
+        22.179453,
+        -78.76563736022848,
+        33.96944669284327
+      ],
+      "start": "2021-04-29T18:51:09.000Z",
+      "end": "2022-10-08T19:09:10.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Hurricane-Ian-9-26-2022/collection.json"
+    },
+    {
+      "id": "Hurricane-Fiona-9-19-2022",
+      "title": "Hurricane Fiona 9-19-2022",
+      "bbox": [
+        -71.187593,
+        17.954147,
+        -63.439022,
+        44.773025
+      ],
+      "start": "2022-02-07T15:18:25.000Z",
+      "end": "2022-09-29T15:26:07.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Hurricane-Fiona-9-19-2022/collection.json"
+    },
+    {
+      "id": "Sudan-flooding-8-22-2022",
+      "title": "Sudan Flooding",
+      "bbox": [
+        23.264282,
+        10.485107,
+        36.426697,
+        15.504883
+      ],
+      "start": "2022-03-23T08:58:30.000Z",
+      "end": "2022-09-07T09:06:15.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Sudan-flooding-8-22-2022/collection.json"
+    },
+    {
+      "id": "Gambia-flooding-8-11-2022",
+      "title": "Gambia flooding 8-11-2022",
+      "bbox": [
+        -16.742371,
+        13.328832,
+        -16.568826,
+        13.49353
+      ],
+      "start": "2022-03-15T11:33:20.000Z",
+      "end": "2022-08-13T11:33:20.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Gambia-flooding-8-11-2022/collection.json"
+    },
+    {
+      "id": "kentucky-flooding-7-29-2022",
+      "title": "Kentucky Flooding",
+      "bbox": [
+        -83.40065,
+        37.01626,
+        -82.795715,
+        37.387617
+      ],
+      "start": "2021-07-03T16:31:19.000Z",
+      "end": "2022-08-07T15:59:01.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/kentucky-flooding-7-29-2022/collection.json"
+    },
+    {
+      "id": "McDougallCreekWildfire-BC-Canada-Aug-23",
+      "title": "McDougall Creek Wildfire",
+      "bbox": [
+        -119.676082,
+        49.847747,
+        -119.370807,
+        49.988579
+      ],
+      "start": "2022-05-18T18:59:06.000Z",
+      "end": "2022-07-14T18:49:27.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/McDougallCreekWildfire-BC-Canada-Aug-23/collection.json"
+    },
+    {
+      "id": "afghanistan-earthquake22",
+      "title": "Afghanistan Earthquake",
+      "bbox": [
+        69.183655,
+        25.87190729678215,
+        89.49113890637808,
+        33.32974207664388
+      ],
+      "start": "2021-06-09T06:13:36.000Z",
+      "end": "2022-06-27T06:09:09.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/afghanistan-earthquake22/collection.json"
+    },
+    {
+      "id": "yellowstone-flooding22",
+      "title": "Yellowstone Flooding",
+      "bbox": [
+        -110.941982,
+        44.77585249548617,
+        -110.50785892421956,
+        45.76724409426551
+      ],
+      "start": "2022-06-15T18:27:58.000Z",
+      "end": "2022-06-18T18:18:32.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/yellowstone-flooding22/collection.json"
+    },
+    {
+      "id": "southafrica-flooding22",
+      "title": "South Africa Flooding",
+      "bbox": [
+        30.45652921738189,
+        -30.47811727692018,
+        32.187518787503706,
+        -28.676784414615184
+      ],
+      "start": "2022-04-12T07:59:11.000Z",
+      "end": "2022-04-21T08:11:20.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/southafrica-flooding22/collection.json"
+    },
+    {
+      "id": "cyclone-emnati22",
+      "title": "Cyclone Emnati",
+      "bbox": [
+        46.95804810414511,
+        -25.08974870092945,
+        48.3940535516616,
+        -20.948402107119836
+      ],
+      "start": "2020-08-11T07:18:42.000Z",
+      "end": "2022-02-28T06:52:25.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/cyclone-emnati22/collection.json"
+    },
+    {
+      "id": "ghana-explosion22",
+      "title": "Ghana Explosion",
+      "bbox": [
+        -2.163058656818844,
+        4.686869783743527,
+        -1.941504778100328,
+        6.009346352305143
+      ],
+      "start": "2020-01-06T10:43:48.000Z",
+      "end": "2022-01-22T10:49:54.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/ghana-explosion22/collection.json"
+    },
+    {
+      "id": "tonga-volcano21",
+      "title": "Tonga Volcano",
+      "bbox": [
+        -175.49649373471422,
+        -21.811907325731685,
+        -174.721635878772,
+        -20.383888258830613
+      ],
+      "start": "2021-03-27T21:58:24.000Z",
+      "end": "2022-01-18T21:43:51.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/tonga-volcano21/collection.json"
+    },
+    {
+      "id": "Marshall-Fire-21-Update",
+      "title": "Marshall Fire",
+      "bbox": [
+        -105.31095484471341,
+        39.921164,
+        -105.089378,
+        40.010523
+      ],
+      "start": "2021-12-30T21:00:34.000Z",
+      "end": "2021-12-30T21:00:35.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Marshall-Fire-21-Update/collection.json"
+    },
+    {
+      "id": "volcano-indonesia21",
+      "title": "Mount Semeru Eruption",
+      "bbox": [
+        112.7786282382011,
+        -8.465344567848105,
+        113.35103586112558,
+        -7.624616092294922
+      ],
+      "start": "2019-05-18T02:46:44.000Z",
+      "end": "2021-12-11T02:49:44.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/volcano-indonesia21/collection.json"
+    },
+    {
+      "id": "Hurricane-Maria-PuertoRico-Oct-2017",
+      "title": "Hurricane Maria PuertoRico Oct 2017",
+      "bbox": [
+        -66.21459,
+        18.27493,
+        -66.0768,
+        18.47857
+      ],
+      "start": "2017-08-29T14:52:30.000Z",
+      "end": "2017-10-12T15:06:54.000Z",
+      "license": "CC-BY-NC-4.0",
+      "collectionUrl": "https://maxar-opendata.s3.amazonaws.com/events/Hurricane-Maria-PuertoRico-Oct-2017/collection.json"
+    }
+  ]
+}

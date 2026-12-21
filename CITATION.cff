@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use FieldYield in your research, please cite this version."
+type: software
+title: "FieldYield"
+authors:
+  - family-names: "Landivar Scott"
+    given-names: "Jose L."
+version: "1.0.0"
+date-released: 2026-12-17
+repository-code: "https://github.com/joseluislandivars/fieldyield"
+url: "https://github.com/joseluislandivars/fieldyield/releases/tag/v1.0.0"
+license: MIT

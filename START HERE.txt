@@ -1,0 +1,6 @@
+FieldYield
+https://fieldyield.apps.grok.bot/
+
+EN   Open the link above in your browser. No installation is needed.
+ES   Abre el enlace de arriba en tu navegador. No necesitas instalar nada.
+PT   Abra o link acima no navegador. Não é preciso instalar nada.
