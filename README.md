@@ -76,3 +76,7 @@ Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basema
 ## How to cite
 
 Jose L. Landivar Scott (2026). *FieldYield* ([v1.0.0](https://github.com/joseluislandivars/fieldyield/releases/tag/v1.0.0)).
+
+## Support
+
+- **Stars:** If you find this tool useful, please click the ⭐ **Star** button at the top of this GitHub page!
