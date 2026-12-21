@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { equationText, fitSummary, messages } from "@/lib/i18n";
-import { fromLbsPerAcre, readYield, toLbsPerAcre, yieldInput, YIELD_UNITS } from "@/lib/yield-units";
+import { isValidHarvestedYield, fromLbsPerAcre, readYield, toLbsPerAcre, yieldInput, YIELD_UNITS } from "@/lib/yield-units";
 
 describe("yield conversions", () => {
+  it.each(YIELD_UNITS)("accepts high yields in %s", unit => {
+    const value = readYield(String(fromLbsPerAcre(15000, unit)), unit).lbsPerAcre;
+    expect(isValidHarvestedYield(value)).toBe(true);
+    expect(value).toBeCloseTo(15000, 8);
+  });
+
   it.each([
     ["lbs/acre", 1000],
     ["kg/ha", 1120.85116],

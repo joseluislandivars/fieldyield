@@ -147,7 +147,7 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 8px 0 12px;
   border-radius: 999px;
 }
 
@@ -163,7 +163,7 @@ select:focus-visible {
 
 .search-pill input::placeholder { color: #8e8e93; }
 
-/* Language switch: same size and spacing as the Parcel and Plot header pill. */
+/* Shared language control */
 .languages {
   display: flex;
   flex: none;
@@ -219,7 +219,7 @@ select:focus-visible {
   line-height: 20px;
 }
 
-.places span, .search-busy {
+.places span {
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
@@ -1055,6 +1055,3 @@ td.num {
 
 .satellite-status { margin-top: 8px; font-size: 12px; color: #636366; }
 .satellite-status progress { display: block; margin-top: 4px; width: 100%; height: 6px; accent-color: var(--blue); }
-
-/* Header pill: same design as Parcel and Plot. */
-.brand-bar { justify-content: space-between; border-radius: 24px; line-height: 1.5; }

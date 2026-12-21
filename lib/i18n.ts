@@ -33,11 +33,11 @@ const en = {
   badCustomLag: "Enter a custom lag from 1 to 120 days.",
   cloud: "Cloud cover limit", mask: "Skip images above this limit. Clouds and shadows are excluded from the calculation.",
   index: "Vegetation index", canopy: "Canopy Cover", harvested: "Harvested yield", preset: "Harvested yield default",
-  cottonDefaults: "Field uses reference cotton lint yields for blank cotton years only. For other crops enter every field yield or select a matching Texas NASS series. Typed values override references.",
-  typedSource: "Entered", requiredSource: "Required", refSource: "Reference", meanSource: "Mean",
+  cottonDefaults: "Use harvests from this field and crop. In Texas, you can opt into statewide NASS yields or Driscoll cotton lint yields. Your entries take priority. Fill any missing years.",
+  typedSource: "Entered", requiredSource: "Required",
   requiredYields: "Enter a field yield for every earlier season of this crop.",
   texas_nass: "Cotton Texas NASS", texas_nass_sorghum: "Sorghum Texas NASS", texas_nass_corn: "Corn Texas NASS", texas_nass_wheat: "Wheat Texas NASS",
-  reference_field: "Field", unit: "Yield unit",
+  reference_field: "Driscoll", unit: "Yield unit",
   units: { "lbs/acre": "lbs/acre", "kg/ha": "kg/ha", "@/ha": "arrobas/ha (@/ha)", "qq/ha": "quintals/ha (qq/ha, 100 lbs each)", "tm/ha": "metric tonnes/ha (tm/ha)" },
   fewDates: "{year} has {count} usable dates. The seasonal curve needs at least {min}.",
   fewCurves: "At least two earlier seasons need usable curves. Check the years and cloud cover.",
@@ -67,7 +67,7 @@ const en = {
   year: "Year", season: "Season", clearDates: "Usable dates", fit: "Fit", yield: "Yield",
   axis: "Days after planting", legend: "Mean (all years)", download: "Download PNG",
   chart: "Modeled {index} by days after planting", fallback: "Fallback planting date", estimated: "Estimated planting date",
-  range: "Enter a yield between 0 and", failed: "Unable to complete the request. Please try again.",
+  range: "Enter a yield of zero or more in {unit}.", failed: "Unable to complete the request. Please try again.",
 };
 
 const es: typeof en = {
@@ -98,11 +98,11 @@ const es: typeof en = {
   badCustomLag: "Ingresa un retraso personalizado de 1 a 120 días.",
   cloud: "Límite de nubosidad", mask: "Se omiten las imágenes que superan este límite. Las nubes y las sombras se excluyen del cálculo.",
   index: "Índice de vegetación", canopy: "Cobertura del dosel", harvested: "Rendimiento cosechado", preset: "Rendimiento predeterminado",
-  cottonDefaults: "Parcela solo completa años vacíos para algodón con rendimientos de fibra de referencia. Para otros cultivos, ingresa todos los rendimientos o elige la serie NASS de Texas correspondiente. Los valores ingresados tienen prioridad.",
-  typedSource: "Ingresado", requiredSource: "Requerido", refSource: "Referencia", meanSource: "Media",
+  cottonDefaults: "Usa cosechas del mismo lote y cultivo. En Texas puedes elegir los promedios estatales del NASS o los rendimientos de fibra de algodón de Driscoll. Tus datos tienen prioridad. Completa los años faltantes.",
+  typedSource: "Ingresado", requiredSource: "Requerido",
   requiredYields: "Ingresa el rendimiento del lote para cada ciclo anterior de este cultivo.",
   texas_nass: "Algodón NASS de Texas", texas_nass_sorghum: "Sorgo NASS de Texas", texas_nass_corn: "Maíz NASS de Texas", texas_nass_wheat: "Trigo NASS de Texas",
-  reference_field: "Parcela", unit: "Unidad de rendimiento",
+  reference_field: "Driscoll", unit: "Unidad de rendimiento",
   units: { "lbs/acre": "libras por acre (lbs/acre)", "kg/ha": "kilogramos por hectárea (kg/ha)", "@/ha": "arrobas por hectárea (@/ha)", "qq/ha": "quintales de 100 libras por hectárea (qq/ha)", "tm/ha": "toneladas métricas por hectárea (tm/ha)" },
   fewDates: "Hay {count} fechas útiles en {year}. La curva necesita al menos {min}.",
   fewCurves: "Se necesitan curvas de al menos dos ciclos anteriores. Revisa los años y la nubosidad.",
@@ -132,7 +132,7 @@ const es: typeof en = {
   year: "Año", season: "Ciclo", clearDates: "Fechas válidas", fit: "Ajuste", yield: "Rendimiento",
   axis: "Días después de la siembra", legend: "Promedio (todos los años)", download: "Descargar PNG",
   chart: "Modelo de {index} según los días después de la siembra", fallback: "Fecha de siembra de referencia", estimated: "Fecha de siembra estimada",
-  range: "Ingresa un rendimiento entre 0 y", failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
+  range: "Ingresa un rendimiento de cero o más en {unit}.", failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
 };
 
 const pt: typeof en = {
@@ -163,11 +163,11 @@ const pt: typeof en = {
   badCustomLag: "Insira um intervalo personalizado de 1 a 120 dias.",
   cloud: "Limite de cobertura de nuvens", mask: "Imagens acima deste limite são ignoradas. Nuvens e sombras são excluídas do cálculo.",
   index: "Índice de vegetação", canopy: "Cobertura do dossel", harvested: "Produtividade colhida", preset: "Produtividade padrão",
-  cottonDefaults: "Talhão só preenche anos em branco para algodão com produtividades de referência em pluma. Para outras culturas, informe todas as produtividades ou escolha a série NASS do Texas correspondente. Os valores informados têm prioridade.",
-  typedSource: "Informado", requiredSource: "Obrigatório", refSource: "Referência", meanSource: "Média",
+  cottonDefaults: "Use safras do mesmo talhão e da mesma cultura. No Texas, você pode escolher as médias estaduais do NASS ou a produtividade de algodão em pluma de Driscoll. Seus dados têm prioridade. Preencha os anos que faltam.",
+  typedSource: "Informado", requiredSource: "Obrigatório",
   requiredYields: "Informe a produtividade do talhão para cada safra anterior desta cultura.",
   texas_nass: "Algodão NASS do Texas", texas_nass_sorghum: "Sorgo NASS do Texas", texas_nass_corn: "Milho NASS do Texas", texas_nass_wheat: "Trigo NASS do Texas",
-  reference_field: "Talhão", unit: "Unidade de produtividade",
+  reference_field: "Driscoll", unit: "Unidade de produtividade",
   units: { "lbs/acre": "libras por acre (lbs/acre)", "kg/ha": "quilogramas por hectare (kg/ha)", "@/ha": "arrobas por hectare (@/ha)", "qq/ha": "quintais de 100 libras por hectare (qq/ha)", "tm/ha": "toneladas métricas por hectare (tm/ha)" },
   fewDates: "Há {count} datas úteis em {year}. A curva precisa de pelo menos {min}.",
   fewCurves: "São necessárias curvas de pelo menos duas safras anteriores. Confira os anos e a cobertura de nuvens.",
@@ -197,7 +197,7 @@ const pt: typeof en = {
   year: "Ano", season: "Safra", clearDates: "Datas válidas", fit: "Ajuste", yield: "Produtividade",
   axis: "Dias após o plantio", legend: "Média (todos os anos)", download: "Baixar PNG",
   chart: "Modelo de {index} por dias após o plantio", fallback: "Data de plantio de referência", estimated: "Data de plantio estimada",
-  range: "Insira uma produtividade entre 0 e", failed: "Não foi possível concluir a solicitação. Tente novamente.",
+  range: "Informe uma produtividade igual ou superior a zero em {unit}.", failed: "Não foi possível concluir a solicitação. Tente novamente.",
 };
 
 export const messages = { EN: en, ES: es, PT: pt };

@@ -15,6 +15,7 @@ function request(accept: string) {
     method: "POST", headers: { accept },
     body: JSON.stringify({
       plantingDate: "2025-10-15", seasonDays: 120, includedYears: "2022,2023,2024",
+      yields: [2022,2023,2024].map(year => ({ year, lbsPerAcre: 12000 })),
       polygon: { type: "Polygon", coordinates: [[[-55.72,-12.55],[-55.71,-12.55],[-55.71,-12.54],[-55.72,-12.55]]] },
     }),
   });

@@ -37,7 +37,7 @@ export function ndviChartTicks(): number[] {
 
 /**
  * Texas upland cotton lint yield per harvested acre, lbs/acre.
- * USDA NASS annual series. A year outside 2015–2025 uses the stated 2015–2025 mean.
+ * USDA NASS annual series.
  */
 export const TEXAS_NASS_LINT_LBS_PER_ACRE: Readonly<Record<number, number>> = {
   2015: 610,
@@ -57,21 +57,21 @@ export const TEXAS_NASS_MEAN_LBS_PER_ACRE = 685;
 
 export type NassCrop = "cotton" | "sorghum" | "corn" | "winter_wheat";
 
-/** Texas grain sorghum, bu/acre × 56. USDA NASS Quick Stats. Years outside 2015–2025 use the mean. */
+/** Texas grain sorghum, bu/acre × 56. USDA NASS Quick Stats. */
 export const TEXAS_NASS_SORGHUM_LBS_PER_ACRE: Readonly<Record<number, number>> = {
   2015: 3416, 2016: 3696, 2017: 3528, 2018: 2576, 2019: 3416, 2020: 3528,
   2021: 3416, 2022: 2968, 2023: 2744, 2024: 3472, 2025: 2968,
 };
 export const TEXAS_NASS_SORGHUM_MEAN_LBS_PER_ACRE = 3248;
 
-/** Texas winter wheat, bu/acre × 60. USDA NASS Quick Stats. Years outside 2015–2026 use the 2015–2025 mean. */
+/** Texas winter wheat, bu/acre × 60. USDA NASS Quick Stats. */
 export const TEXAS_NASS_WHEAT_LBS_PER_ACRE: Readonly<Record<number, number>> = {
   2015: 1800, 2016: 1920, 2017: 1740, 2018: 1920, 2019: 2040, 2020: 1800,
   2021: 2220, 2022: 1800, 2023: 2220, 2024: 1860, 2025: 2220, 2026: 1860,
 };
 export const TEXAS_NASS_WHEAT_MEAN_LBS_PER_ACRE = 1958;
 
-/** Texas grain corn, bu/acre × 56. USDA NASS Quick Stats. Years outside 2015–2025 use the mean. */
+/** Texas grain corn, bu/acre × 56. USDA NASS Quick Stats. */
 export const TEXAS_NASS_CORN_LBS_PER_ACRE: Readonly<Record<number, number>> = {
   2015: 7560, 2016: 7112, 2017: 7840, 2018: 6048, 2019: 7448, 2020: 7168,
   2021: 7168, 2022: 5320, 2023: 6832, 2024: 6272, 2025: 7560,
@@ -110,7 +110,7 @@ export const LANDIVAR_2019_MODELED_NDVI = [
 
 /**
  * Reference field harvested cotton lint yield by year, lbs/acre.
- * A year outside 2019–2026 uses the stated mean. A typed yield replaces that year.
+ * Typed yields override the corresponding year.
  */
 export const REFERENCE_FIELD_LINT_LBS_PER_ACRE: Readonly<Record<number, number>> = {
   2019: 1380,
@@ -128,9 +128,9 @@ export const REFERENCE_FIELD_MEAN_LBS_PER_ACRE = 1195;
 export const NEGATIVE_SLOPE_NOTE =
   "Historical yields don't increase with this field's NDVI—enter actual field yields for a better fit.";
 
-export type YieldDefaultSet = "texas_nass" | "reference_field";
+export type YieldDefaultSet = "field" | "texas_nass" | "reference_field";
 
-export type HarvestedYieldSource = "entered" | "texas_nass" | "texas_nass_mean" | "reference_field" | "reference_field_mean";
+export type HarvestedYieldSource = "entered" | "texas_nass" | "reference_field";
 
 export type HarvestedYield = {
   year: number;
@@ -146,25 +146,15 @@ export function readYieldAccept(header: string | null): "json" | "ndjson" | "sse
 }
 
 export function hasYieldDefault(set: YieldDefaultSet, crop: string): boolean {
-  return set === "reference_field" ? crop === "cotton" : nassCropFor(crop) !== null;
+  return set === "reference_field" ? crop === "cotton" : set === "texas_nass" && nassCropFor(crop) !== null;
 }
 
-/** Blank years use the selected default. A typed yield replaces that year. */
-export function defaultHarvestedYield(
-  year: number,
-  set: YieldDefaultSet,
-  crop: string = "cotton",
-): { lbsPerAcre: number; source: Exclude<HarvestedYieldSource, "entered"> } {
-  if (!hasYieldDefault(set, crop)) throw new Error("Enter a field yield for every earlier season of this crop.");
-  if (set === "reference_field") {
-    const listed = REFERENCE_FIELD_LINT_LBS_PER_ACRE[year];
-    if (listed != null) return { lbsPerAcre: listed, source: "reference_field" };
-    return { lbsPerAcre: REFERENCE_FIELD_MEAN_LBS_PER_ACRE, source: "reference_field_mean" };
-  }
-  const series = texasNassSeries(crop);
-  const listed = series.values[year];
-  if (listed != null) return { lbsPerAcre: listed, source: "texas_nass" };
-  return { lbsPerAcre: series.mean, source: "texas_nass_mean" };
+/** Only use a listed year from an explicitly chosen, crop-matched series. */
+export function defaultHarvestedYield(year: number, set: YieldDefaultSet, crop: string = "cotton") {
+  if (set === "field" || !hasYieldDefault(set, crop)) return null;
+  const values = set === "reference_field" ? REFERENCE_FIELD_LINT_LBS_PER_ACRE : texasNassSeries(crop).values;
+  const lbsPerAcre = values[year];
+  return lbsPerAcre == null ? null : { lbsPerAcre, source: set };
 }
 
 export function resolveHarvestedYields(
@@ -173,10 +163,11 @@ export function resolveHarvestedYields(
   set: YieldDefaultSet,
   crop: string = "cotton",
 ): HarvestedYield[] {
-  return earlierYears.map((year) => {
+  return earlierYears.flatMap<HarvestedYield>((year) => {
     const typed = entered.find((row) => row.year === year && Number.isFinite(row.lbsPerAcre));
     if (typed) return { year, lbsPerAcre: typed.lbsPerAcre, source: "entered" as const };
-    return { year, ...defaultHarvestedYield(year, set, crop) };
+    const reference = defaultHarvestedYield(year, set, crop);
+    return reference ? [{ year, ...reference }] : [];
   });
 }
 
@@ -192,7 +183,7 @@ export type EstimateInput = {
   seasonDays: number;
   seasons: SeasonInput[];
   harvestedYieldsLbsPerAcre: { year: number; lbsPerAcre: number }[];
-  /** Blank years use this set. Defaults to Texas NASS. */
+  /** Omitting a source uses only entered field records. */
   yieldDefault?: YieldDefaultSet;
   crop?: string;
   vegetationIndex?: VegetationIndex;
@@ -395,7 +386,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     }
   }
 
-  const defaultSet = input.yieldDefault ?? "reference_field";
+  const defaultSet = input.yieldDefault ?? "field";
   const crop = input.crop ?? "cotton";
   const earlierYears = input.seasons.filter((season) => season.kind === "prior").map((season) => season.year);
   const harvestedYields = resolveHarvestedYields(earlierYears, input.harvestedYieldsLbsPerAcre, defaultSet, crop);
@@ -405,7 +396,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
     return [{ rAvg: curve.rAvg, lbsPerAcre: yieldRow.lbsPerAcre, source: yieldRow.source }];
   });
   const currentRAvg = current?.ok ? current.rAvg : null;
-  const chosen = chooseYieldEquation(paired);
+  const chosen = chooseYieldEquation(paired, crop);
   const equation = chosen?.equation ?? null;
   const fitNote = chosen?.fitNote ?? "The yield equation could not be fit yet.";
   const slopeNote = chosen?.slopeNote ?? null;
@@ -448,7 +439,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
             defaultCount: paired.length - enteredCount,
             defaultSet,
             crop,
-            usedMean: paired.some((row) => row.source === "texas_nass_mean" || row.source === "reference_field_mean"),
+            usedMean: false,
             differenceLbsPerAcre: difference,
             relation,
           },
@@ -459,13 +450,14 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
 
 function chooseYieldEquation(
   paired: readonly { rAvg: number; lbsPerAcre: number; source: HarvestedYieldSource }[],
+  crop: string,
 ): { equation: YieldEquation; fitNote: string; slopeNote: string | null } | null {
   if (paired.length < 2) return null;
   const linear = fitYieldLinear(paired);
   if (!linear) return null;
   return {
     equation: linear,
-    fitNote: describeFit(paired),
+    fitNote: describeFit(paired, crop),
     slopeNote: linear.b < 0 ? NEGATIVE_SLOPE_NOTE : null,
   };
 }
@@ -473,18 +465,14 @@ function chooseYieldEquation(
 function describeFit(paired: readonly { source: HarvestedYieldSource }[], crop: string = "cotton"): string {
   const entered = paired.filter((row) => row.source === "entered").length;
   const defaults = paired.length - entered;
-  const usesReferenceField = paired.some((row) => row.source === "reference_field" || row.source === "reference_field_mean");
-  const name = usesReferenceField ? "Field defaults" : `${texasNassName(crop)} defaults`;
+  const usesReferenceField = paired.some((row) => row.source === "reference_field");
+  const name = usesReferenceField ? "Driscoll defaults" : `${texasNassName(crop)} defaults`;
   const line = entered === 0
     ? `Fit from ${paired.length} earlier seasons (${name})`
     : defaults === 0
       ? `Fit from ${entered} earlier seasons (entered)`
       : `Fit from ${entered} entered + ${defaults} ${name}`;
-  const extras: string[] = [];
-  const series = texasNassSeries(crop);
-  if (paired.some((row) => row.source === "texas_nass_mean")) extras.push(`Years outside ${series.outside} use ${series.mean} lbs/acre`);
-  if (paired.some((row) => row.source === "reference_field_mean")) extras.push("Years outside 2019–2026 use 1195 lbs/acre");
-  return extras.length === 0 ? `${line}.` : `${line}. ${extras.join(". ")}.`;
+  return `${line}.`;
 }
 
 /** Last day kept for a season: season length, or the post-peak low before a second crop greens up. */

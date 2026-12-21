@@ -11,10 +11,11 @@ const unavailable = "Place search is unavailable. Enter latitude and longitude i
 
 type Props = {
   lang: Language;
+  children?: React.ReactNode;
   onPlace: (lng: number, lat: number) => void;
 };
 
-export function PlaceSearch({ lang, onPlace }: Props) {
+export function PlaceSearch({ lang, onPlace, children }: Props) {
   const t = messages[lang];
   const listId = useId();
   const submitPending = useRef(false);
@@ -90,7 +91,7 @@ export function PlaceSearch({ lang, onPlace }: Props) {
       if (!event.currentTarget.contains(event.relatedTarget)) reset(false);
     }}>
       <div className="search-pill glass">
-        <Search size={16} className="shrink-0 text-muted" aria-hidden />
+        <Search size={16} className={busy ? "shrink-0 animate-pulse text-blue" : "shrink-0 text-muted"} aria-hidden />
         <input
           ref={input} role="combobox" aria-label={t.search} aria-autocomplete="list"
           aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
@@ -131,7 +132,8 @@ export function PlaceSearch({ lang, onPlace }: Props) {
             }
           }}
         />
-        {busy && <span role="status" className="search-busy">{t.searching}</span>}
+        {busy && <span role="status" className="sr-only">{t.searching}</span>}
+        {children}
       </div>
       {expanded && (
         <ul id={listId} role="listbox" aria-label={t.search} className="places glass">

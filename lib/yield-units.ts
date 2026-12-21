@@ -1,7 +1,12 @@
 export const YIELD_UNITS = ["lbs/acre", "kg/ha", "@/ha", "qq/ha", "tm/ha"] as const;
 export type YieldUnit = typeof YIELD_UNITS[number];
 export const DEFAULT_YIELD_UNIT: YieldUnit = "lbs/acre";
-export const MAX_YIELD = 8000;
+export const YIELD_RANGE_ERROR = "Enter a valid nonnegative harvested yield.";
+
+// Protect numeric precision without imposing one crop's agronomic range on all crops.
+export function isValidHarvestedYield(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
+}
 
 const KG_HA_PER_LB_ACRE = 1.12085116;
 const KG_PER_ARROBA = 15;

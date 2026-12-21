@@ -146,6 +146,7 @@ it.each([0, 25, 100, -1, 101])("validates a cloud limit of %i%% in the API", asy
   const response = await yieldPost(new Request("https://field.example.test/api/yield", {
     method: "POST", headers: identity(await sign()),
     body: JSON.stringify({
+      crop: "corn", yields: [{ year: 2022, lbsPerAcre: 17000 }, { year: 2023, lbsPerAcre: 16000 }],
       plantingDate: "2024-04-10", includedYears: "2024,2023,2022", cloudPercent,
       polygon: { type: "Polygon", coordinates: [[[-97, 27], [-97.01, 27], [-97, 27.01], [-97, 27]]] },
     }),
@@ -253,6 +254,7 @@ describe("public browser access", () => {
       headers: { ...sameOrigin, "content-type": "application/json" }, method: "POST", body: JSON.stringify(data),
     });
     const estimate = await yieldPost(post("yield", {
+      crop: "corn", yields: [{ year: 2022, lbsPerAcre: 17000 }, { year: 2023, lbsPerAcre: 16000 }],
       plantingDate: "2024-04-10", includedYears: "2024,2023,2022",
       polygon: { type: "Polygon", coordinates: [[[-97, 27], [-97.01, 27], [-97, 27.01], [-97, 27]]] },
     }));

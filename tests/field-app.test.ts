@@ -13,7 +13,7 @@ import { uploadFitPadding } from "@/lib/map-fit";
 
 vi.mock("@/components/map-view", () => ({
   MapView: ({ onComplete }: { onComplete: (ring: number[][]) => void }) =>
-    createElement("button", { id: "draw", onClick: () => onComplete([[0,0],[1,0],[0,1],[0,0]]) }),
+    createElement("button", { id: "draw", onClick: () => onComplete([[-97.69,27.66],[-97.68,27.66],[-97.68,27.67],[-97.69,27.66]]) }),
 }));
 vi.mock("@/lib/ndvi-chart", async (original) => ({
   ...await original<typeof import("@/lib/ndvi-chart")>(),
@@ -65,10 +65,10 @@ it("keeps the year labels above their inputs in one grid row", () => {
 });
 
 it("starts in English and switches labels, validation and map tools in place", () => {
-  expect(get(".brand-bar").textContent).toContain("FieldYield");
-  expect(get(".brand-bar").querySelector("p")).toBeNull();
-  expect(get('.brand-bar [aria-pressed=true]').textContent).toBe("EN");
-  expect(Array.from(document.querySelectorAll(".brand-bar .languages button"), button => button.textContent)).toEqual(["EN", "ES", "PT"]);
+  expect(document.querySelector(".brand-bar")).toBeNull();
+  expect(get('.search-pill [aria-pressed=true]').textContent).toBe("EN");
+  expect(Array.from(document.querySelectorAll(".search-pill .languages button"), button => button.textContent)).toEqual(["EN", "ES", "PT"]);
+  historyInputs().forEach(input => fill(input, "750"));
   click(".primary");
   for (const [n, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${n + 1})`);
@@ -85,10 +85,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get("#cotton-defaults").textContent).toBe(t.cottonDefaults);
     expect(get("#cotton-defaults").parentElement).toBe(document.body);
     expect(t.cottonDefaults).toContain("Texas");
-    expect(Array.from(document.querySelectorAll(".choice[aria-describedby='cotton-defaults'] button"), button => button.textContent)).toEqual([t.texas_nass, t.reference_field]);
-    expect(get(".choice[aria-describedby='cotton-defaults'] button[aria-pressed=true]").textContent).toBe(t.reference_field);
-    expect(t.cottonDefaults).toContain(["blank cotton years only", "solo completa años vacíos para algodón", "só preenche anos em branco para algodão"][n]);
-    expect(get(".choice[aria-describedby='cotton-defaults']").getAttribute("aria-label")).toBe(t.preset);
+    expect(Array.from(document.querySelectorAll(".choice[aria-describedby='cotton-defaults'] button"), button => button.textContent)).toEqual([]);
     expect(get(".crop-guide summary").textContent).toContain(["cotton", "algodón", "algodão"][n]);
     expect(get(".crop-guide p").textContent).toBe(t.cropGuide);
     expect(get(".crop-guide").hasAttribute("open")).toBe(false);
@@ -123,11 +120,14 @@ it("starts in English and switches labels, validation and map tools in place", (
 });
 
 it("converts both presets, preserves edits through every unit, and sends canonical inputs once", async () => {
+  click("#draw");
+  expect(historyInputs()[0].placeholder).toBe("");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   expect(Array.from(document.querySelectorAll("select")).find(select => Array.from(select.options).some(option => option.value === "lbs/acre"))!.value).toBe("lbs/acre");
   expect(historyInputs()[0].placeholder).toBe("912");
   select("kg/ha");
   expect(historyInputs()[0].placeholder).toBe("1022.22");
-  click(".choice[aria-label='Harvested yield default'] button:first-child");
+  click(".choice[aria-label='Harvested yield default'] button:nth-child(2)");
   expect(historyInputs()[0].placeholder).toBe("692.69");
   click(".choice[aria-label='Harvested yield default'] button:last-child");
   expect(historyInputs()[0].placeholder).toBe("1022.22");
@@ -144,7 +144,6 @@ it("converts both presets, preserves edits through every unit, and sends canonic
   expect(historyInputs()[0].value).toBe("1000");
   select("kg/ha");
   expect(historyInputs()[0].value).toBe("1120.85116");
-  click("#draw");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
   const estimate = estimateFromObservations({
     seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "reference_field",
@@ -245,7 +244,7 @@ it("still allows selection if storage is disabled", () => {
 
 function fieldPayload() {
   const estimate = estimateFromObservations({
-    seasonDays: 150, todayDaysAfterPlanting: 150, harvestedYieldsLbsPerAcre: [],
+    seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "reference_field", harvestedYieldsLbsPerAcre: [],
     seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
   });
   return { dataSource: "sentinel-2", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate };
@@ -254,6 +253,7 @@ function fieldPayload() {
 it("shows reliability in all languages and hides outdated results until inputs match or are rerun", async () => {
   vi.stubGlobal("fetch", async () => Response.json(fieldPayload()));
   click("#draw");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
   await act(async () => get(".primary").click());
   for (const [i, lang] of LANGUAGES.entries()) {
@@ -302,20 +302,26 @@ it("switches Texas NASS presets with the crop and hides them for soybean and cus
     cropSelect.value = value;
     cropSelect.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  click(".choice[aria-label='Harvested yield default'] button:first-child");
+  click("#draw");
+  click(".choice[aria-label='Harvested yield default'] button:nth-child(2)");
   expect(historyInputs()[0].placeholder).toBe("618");
   choose("sorghum");
+  expect(historyInputs()[0].placeholder).toBe("");
+  click(".choice[aria-describedby='cotton-defaults'] button:nth-child(2)");
   expect(get(".choice[aria-label='Harvested yield default'] button[aria-pressed=true]").textContent).toBe("Sorghum Texas NASS");
   expect(historyInputs()[0].placeholder).toBe("2744");
   choose("corn");
-  expect(get(".choice[aria-label='Harvested yield default'] button:first-child").textContent).toBe("Corn Texas NASS");
+  expect(historyInputs()[0].placeholder).toBe("");
+  click(".choice[aria-describedby='cotton-defaults'] button:nth-child(2)");
+  expect(get(".choice[aria-label='Harvested yield default'] button:nth-child(2)").textContent).toBe("Corn Texas NASS");
   expect(historyInputs()[0].placeholder).toBe("6832");
   choose("winter_wheat");
-  expect(get(".choice[aria-label='Harvested yield default'] button:first-child").textContent).toBe("Wheat Texas NASS");
+  expect(historyInputs()[0].placeholder).toBe("");
+  click(".choice[aria-describedby='cotton-defaults'] button:nth-child(2)");
+  expect(get(".choice[aria-label='Harvested yield default'] button:nth-child(2)").textContent).toBe("Wheat Texas NASS");
   expect(historyInputs()[0].placeholder).toBe("2220");
   choose("soybean");
-  expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual(["Field"]);
-  expect(get(".choice[aria-label='Harvested yield default'] button[aria-pressed=true]").textContent).toBe("Field");
+  expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual([]);
   expect(historyInputs()[0].placeholder).toBe("");
   expect(get(".primary").hasAttribute("disabled")).toBe(true);
   expect(cropSelect.compareDocumentPosition(get('input[type="date"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -326,14 +332,15 @@ it("switches Texas NASS presets with the crop and hides them for soybean and cus
   choose("soybean");
   expect(historyInputs()[0].value).toBe("2100");
   choose("custom");
-  expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual(["Field"]);
+  expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual([]);
   choose("cotton");
-  expect(get(".choice[aria-label='Harvested yield default'] button:first-child").textContent).toBe("Cotton Texas NASS");
+  expect(get(".choice[aria-label='Harvested yield default'] button:nth-child(2)").textContent).toBe("Cotton Texas NASS");
   expect(get(".choice[aria-label='Harvested yield default'] button[aria-pressed=true]").textContent).toBe("Field");
 });
 
 it("forces the entered planting date when Use entered date is checked", async () => {
   click("#draw");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2026-03-19");
   expect(document.body.textContent).not.toContain("Using entered planting date");
   act(() => document.querySelector<HTMLInputElement>(".entered-check input")!.click());
@@ -349,6 +356,7 @@ it("forces the entered planting date when Use entered date is checked", async ()
 
 it("keeps satellite planting estimation when Use entered date is unchecked", async () => {
   click("#draw");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2026-03-19");
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
     ...fieldPayload(),
@@ -364,17 +372,15 @@ it("keeps satellite planting estimation when Use entered date is unchecked", asy
 
 it("disables Estimate yield until two earlier seasons have harvested yields", () => {
   const button = document.querySelector<HTMLButtonElement>(".primary")!;
-  expect(button.disabled).toBe(false);
+  expect(button.disabled).toBe(true);
   fill(document.querySelector<HTMLInputElement>('[placeholder="2020, 2022, 2024"]')!, "2025,2023");
   expect(button.disabled).toBe(true);
   expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
   fill(document.querySelector<HTMLInputElement>('[placeholder="2020, 2022, 2024"]')!, "2025,2023,2021");
-  expect(button.disabled).toBe(false);
-  expect(document.querySelector(".season-guard")).toBeNull();
+  expect(button.disabled).toBe(true);
   fill(historyInputs()[0], "9000");
   fill(historyInputs()[1], "9000");
-  expect(button.disabled).toBe(true);
-  expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
+  expect(button.disabled).toBe(false);
 });
 
 it("pads an uploaded boundary into the open map beside the desktop sheet", () => {
@@ -388,6 +394,7 @@ it("shows an error when the estimate stream ends without a result", async () => 
     { headers: { "content-type": "application/x-ndjson" } },
   ));
   click("#draw");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
   await act(async () => get(".primary").click());
   expect(get(".banner").textContent).toBe("The estimate did not finish.");
@@ -398,6 +405,7 @@ it("flags a streamed estimate if inputs changed before the response arrived", as
   let resolve!: (response: Response) => void;
   vi.stubGlobal("fetch", () => new Promise<Response>(done => { resolve = done; }));
   click("#draw");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
   click(".primary");
   fill(historyInputs()[0], "invalid");

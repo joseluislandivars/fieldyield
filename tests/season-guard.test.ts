@@ -10,7 +10,7 @@ vi.mock("@/lib/api-access", () => ({ guardApi: async () => null }));
 
 vi.mock("@/components/map-view", () => ({
   MapView: ({ onComplete }: { onComplete: (ring: number[][]) => void }) =>
-    createElement("button", { id: "draw", onClick: () => onComplete([[0, 0], [1, 0], [0, 1], [0, 0]]) }),
+    createElement("button", { id: "draw", onClick: () => onComplete([[-97.69,27.66],[-97.68,27.66],[-97.68,27.67],[-97.69,27.66]]) }),
 }));
 
 let root: Root;
@@ -18,7 +18,7 @@ const get = <T extends Element = HTMLElement>(selector: string) => document.quer
 const historyInputs = () => Array.from(document.querySelectorAll<HTMLInputElement>(".yield-row input"));
 const button = () => get<HTMLButtonElement>(".primary");
 const presetButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".choice button"))
-  .filter((item) => /Texas NASS$/.test(item.textContent ?? "") || item.textContent === "Field");
+  .filter((item) => /Texas NASS$/.test(item.textContent ?? "") || item.textContent === "Field" || item.textContent === "Driscoll");
 const yearsBox = () => get<HTMLInputElement>('[placeholder="2020, 2022, 2024"]');
 
 function fill(input: HTMLInputElement, value: string) {
@@ -50,52 +50,41 @@ afterEach(() => {
 });
 
 describe("two earlier seasons guard in the form", () => {
-  it("keeps blank years on the selected default after switching from Cotton Texas NASS to Field", () => {
+  it("requires opt-in even in Texas and resets the source on redraw", () => {
+    expect(historyInputs().every(input => !input.placeholder)).toBe(true);
+    expect(button().disabled).toBe(true);
     choosePreset("Cotton Texas NASS");
-    expect(historyInputs().map((input) => input.placeholder)).toEqual(["618", "734", "666", "696", "589"]);
-    choosePreset("Field");
-    expect(historyInputs().map((input) => input.parentElement?.textContent)).toEqual(["2023", "2022", "2021", "2020", "2019"]);
-    expect(historyInputs().every((input) => input.value === "")).toBe(true);
-    // 0 yields entered: every blank year uses the Field default, so five earlier seasons have yields.
+    expect(historyInputs().map(input => input.placeholder)).toEqual(["618", "734", "666", "696", "589"]);
     expect(button().disabled).toBe(false);
-    expect(document.querySelector(".season-guard")).toBeNull();
     fill(historyInputs()[1], "700");
-    // 1 yield entered (2022 = 700): the other blank years still use the Field default.
-    expect(button().disabled).toBe(false);
-    expect(document.querySelector(".season-guard")).toBeNull();
+    choosePreset("Field");
+    expect(button().disabled).toBe(true);
+    choosePreset("Driscoll");
+    expect(historyInputs()[1].value).toBe("700");
+    act(() => get("#draw").click());
+    expect(button().disabled).toBe(true);
+    expect(historyInputs().every(input => !input.placeholder)).toBe(true);
   });
 
-  it.each(["Cotton Texas NASS", "Field"])("disables Estimate yield after switching from %s when fewer than two earlier seasons remain", (from) => {
-    choosePreset("Cotton Texas NASS");
-    if (from === "Field") choosePreset("Field");
-    else choosePreset("Field");
-    fill(historyInputs()[1], "700");
+  it("requires a real yield when an opted-in series lacks that year", () => {
+    fill(yearsBox(), "2018,2022,2024");
+    choosePreset("Driscoll");
+    expect(button().disabled).toBe(true);
+    expect(historyInputs()[1].placeholder).toBe("");
+    fill(historyInputs()[1], "0");
+    expect(button().disabled).toBe(false);
+  });
 
+  it("accepts large harvests and explains invalid entries", () => {
+    fill(yearsBox(), "2024,2022,2021");
+    fill(historyInputs()[0], "14000");
+    fill(historyInputs()[1], "-1");
+    expect(button().disabled).toBe(true);
+    expect(get(".season-guard").textContent).toContain("lbs/acre");
+    fill(historyInputs()[1], "12000");
+    expect(button().disabled).toBe(false);
     fill(yearsBox(), "2024,2022");
-    expect(historyInputs()).toHaveLength(1);
-    expect(button().disabled).toBe(true);
     expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
-
-    fill(yearsBox(), "2024");
-    expect(historyInputs()).toHaveLength(0);
-    expect(button().disabled).toBe(true);
-    expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
-
-    fill(yearsBox(), "2024,2022,2021");
-    expect(historyInputs()).toHaveLength(2);
-    expect(button().disabled).toBe(false);
-    expect(document.querySelector(".season-guard")).toBeNull();
-  });
-
-  it("disables Estimate yield when entered yields leave fewer than two usable earlier seasons", () => {
-    choosePreset("Cotton Texas NASS");
-    choosePreset("Field");
-    fill(yearsBox(), "2024,2022,2021");
-    fill(historyInputs()[0], "9000");
-    expect(button().disabled).toBe(true);
-    expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
-    fill(historyInputs()[0], "700");
-    expect(button().disabled).toBe(false);
   });
 
   it("does not submit when fewer than two earlier seasons remain", async () => {
@@ -123,7 +112,26 @@ describe("two earlier seasons guard in POST /api/yield", () => {
     vi.stubEnv("CURSOR_APP_IDENTITY_ISSUER", undefined);
   });
 
-  it.each(["soybean", "custom", "corn", "winter_wheat", "sorghum"])("rejects missing field history for %s", async crop => {
+  it.each(["reference_field", "texas_nass"])("rejects %s outside Texas before fetching imagery", async yieldDefault => {
+    const response = await post({ yieldDefault, polygon: { type: "Polygon",
+      coordinates: [[[-55.72,-12.55],[-55.71,-12.55],[-55.71,-12.54],[-55.72,-12.55]]] } });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("Texas");
+  });
+
+  it("rejects unsupported crops and unavailable reference years", async () => {
+    expect((await post({ crop: "corn", yieldDefault: "reference_field" })).status).toBe(400);
+    const response = await post({ includedYears: "2018,2022,2024", yieldDefault: "reference_field" });
+    expect(await response.json()).toEqual({ error: messages.EN.requiredYields });
+  });
+
+  it.each([-1, true, "1e400", "invalid", 1e100])("rejects invalid harvest %s even with references", async lbsPerAcre => {
+    const response = await post({ yieldDefault: "texas_nass", yields: [{ year: 2022, lbsPerAcre }] });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("nonnegative");
+  });
+
+  it.each(["cotton", "soybean", "custom", "corn", "winter_wheat", "sorghum"])("rejects missing field history for %s", async crop => {
     const response = await post({ crop, plantingLagDays: 30, includedYears: "2022,2023,2024",
       yields: [1, 2].map(() => ({ year: 2022, lbsPerAcre: 650 })) });
     expect(response.status).toBe(400);

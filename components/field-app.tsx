@@ -12,9 +12,10 @@ import { formatCoordinates, ringAcres, ringCenter, UserError, type LngLat } from
 import { predictionReliability } from "@/lib/reliability";
 import { DEFAULT_CLOUD_PERCENT, formatFieldArea } from "@/lib/format";
 import { LANGUAGES, messages, equationText, fitSummary, indexName, nassLabel, type Language, type Labels } from "@/lib/i18n";
+import { isTexasField } from "@/lib/texas";
 import { notice, YIELD_RANGE_ERROR } from "@/lib/notices";
 import {
-  DEFAULT_YIELD_UNIT, MAX_YIELD, YIELD_UNITS, formatYield, readYield, yieldInput, yieldNumber,
+  DEFAULT_YIELD_UNIT, isValidHarvestedYield, YIELD_UNITS, formatYield, readYield, yieldInput, yieldNumber,
   type YieldEntry, type YieldUnit,
 } from "@/lib/yield-units";
 import {
@@ -27,7 +28,7 @@ import {
   renderNdviPngSvg,
 } from "@/lib/ndvi-chart";
 import { CROP_LAGS, CUSTOM_LAG_MAX, CUSTOM_LAG_MIN, readPlantingLag, type CropChoice } from "@/lib/planting";
-import { MIN_CLEAR_DATES, defaultHarvestedYield, hasYieldDefault, nassCropFor, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
+import { MIN_CLEAR_DATES, defaultHarvestedYield, hasYieldDefault, type Estimate, type SeasonCurve, type YieldDefaultSet } from "@/lib/yield";
 import {
   DEFAULT_VEGETATION_INDEX,
   VEGETATION_INDEXES,
@@ -88,7 +89,7 @@ export function FieldApp() {
   const [fitRing, setFitRing] = useState<LngLat[] | null>(null);
   const [fitToken, setFitToken] = useState(0);
   const [drawing, setDrawing] = useState(false);
-  const [ring, setRing] = useState<LngLat[] | null>(null);
+  const [ring, setFieldRing] = useState<LngLat[] | null>(null);
   const [plantingDate, setPlantingDate] = useState("");
   const [useEnteredDate, setUseEnteredDate] = useState(false);
   const [crop, setCrop] = useState<CropChoice>("cotton");
@@ -98,7 +99,14 @@ export function FieldApp() {
   const [cloudPercent, setCloudPercent] = useState(DEFAULT_CLOUD_PERCENT);
   const [byCrop, setByCrop] = useState<Partial<Record<CropChoice, Record<number, YieldEntry>>>>({});
   const yields = byCrop[crop] ?? {};
-  const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("reference_field");
+  const [yieldDefault, setYieldDefault] = useState<YieldDefaultSet>("field");
+  const inTexas = useMemo(() => isTexasField(ring), [ring]);
+
+  function setRing(next: LngLat[] | null) {
+    setFieldRing(next);
+    setYieldDefault("field");
+  }
+
   const [vegetationIndex, setVegetationIndex] = useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX);
   const [activity, setActivity] = useState<{ year: number; phase: string; provider: string } | null>(null);
   const [progress, setProgress] = useState(0);
@@ -133,16 +141,9 @@ export function FieldApp() {
 
   // Compare against exactly what was submitted, even if inputs changed while streaming.
   const history = years.map(year => ({ year, lbsPerAcre: yields[year]?.lbsPerAcre ?? null }));
-  const invalidYield = history.some(({ lbsPerAcre: value }) =>
-    value != null && (!Number.isFinite(value) || value < 0 || value > MAX_YIELD));
-  const validYieldSeasons = years.filter((year) => {
-    const value = yields[year]?.lbsPerAcre;
-    if (value == null) return true;
-    return Number.isFinite(value) && value >= 0 && value <= MAX_YIELD;
-  }).length;
-  const allowDefault = hasYieldDefault(yieldDefault, crop);
-  const missing = !allowDefault && history.some(row => row.lbsPerAcre == null);
-  const canEstimate = years.length >= 2 && validYieldSeasons >= 2 && !invalidYield && !missing;
+  const invalidYield = history.some(row => row.lbsPerAcre != null && !isValidHarvestedYield(row.lbsPerAcre));
+  const missing = history.some(row => row.lbsPerAcre == null && !defaultHarvestedYield(row.year, yieldDefault, crop));
+  const canEstimate = years.length >= 2 && !invalidYield && !missing;
   const request = JSON.stringify({
     polygon: { type: "Polygon", coordinates: [ring] },
     plantingDate, useEnteredPlantingDate: useEnteredDate, crop, plantingLagDays: crop === "custom" ? Number(customLag) : CROP_LAGS[crop], seasonDays: Number(seasonDays), cloudPercent, includedYears,
@@ -285,8 +286,7 @@ export function FieldApp() {
         }}
       />
       <div className="map-chrome">
-        <div className="brand-bar glass flex w-full items-center gap-2 py-2 pl-4 pr-2">
-          <div className="min-w-0 text-[15px] font-semibold tracking-tight">FieldYield</div>
+        <PlaceSearch lang={lang} onPlace={go}>
           <div className="languages" role="group" aria-label={t.language}>
             {LANGUAGES.map((code) => (
               <button key={code} type="button" lang={messages[code].locale} title={messages[code].name}
@@ -295,8 +295,7 @@ export function FieldApp() {
               </button>
             ))}
           </div>
-        </div>
-        <PlaceSearch lang={lang} onPlace={go} />
+        </PlaceSearch>
         <div className="toolbar">
           <div className="tool-group glass" role="group" aria-label={t.zoom}>
             <button type="button" className="tool" data-tip={t.zoomIn} aria-label={t.zoomIn} onClick={() => mapApi.current?.zoomIn()}>
@@ -385,7 +384,7 @@ export function FieldApp() {
             <select aria-label={t.crop} aria-describedby="crop-help" value={crop} onChange={(event) => {
               const next = event.target.value as CropChoice;
               setCrop(next);
-              if (yieldDefault === "texas_nass" && !nassCropFor(next)) setYieldDefault("reference_field");
+              setYieldDefault("field");
             }}>
               <option value="cotton">{t.cotton}</option>
               <option value="corn">{t.corn}</option>
@@ -462,25 +461,29 @@ export function FieldApp() {
           </span>
         </label>
         <h2 className="label-with-info">{t.harvested} ({unit})<InfoTip id="cotton-defaults" label={t.info} text={t.cottonDefaults} align="end" /></h2>
-        <div className="choice" role="group" aria-label={t.preset} aria-describedby="cotton-defaults">
-          {nassCropFor(crop) ? (
+        {inTexas && hasYieldDefault("texas_nass", crop) && (
+          <div className="choice" role="group" aria-label={t.preset} aria-describedby="cotton-defaults">
+            <button type="button" aria-pressed={yieldDefault === "field"} onClick={() => setYieldDefault("field")}>{t.field}</button>
             <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>{nassLabel(crop, t)}</button>
-          ) : null}
-          <button type="button" aria-pressed={yieldDefault === "reference_field"} onClick={() => setYieldDefault("reference_field")}>{t.reference_field}</button>
-        </div>
+            {hasYieldDefault("reference_field", crop) && (
+              <button type="button" aria-pressed={yieldDefault === "reference_field"} onClick={() => setYieldDefault("reference_field")}>{t.reference_field}</button>
+            )}
+          </div>
+        )}
         <div className="yield-row">
           {years.map(year => {
-            const preset = allowDefault ? defaultHarvestedYield(year, yieldDefault, crop) : null;
+            const preset = defaultHarvestedYield(year, yieldDefault, crop);
             const placeholder = preset ? yieldNumber(preset.lbsPerAcre, unit, t.locale, true) : "";
             const entry = yields[year];
             return (
               <label className="field" key={year} data-source={entry?.lbsPerAcre != null ? t.typedSource : !preset ? t.requiredSource
-                : preset.source.endsWith("_mean") ? t.meanSource : yieldDefault === "texas_nass" ? "NASS" : t.refSource}>
+                : yieldDefault === "texas_nass" ? "NASS" : t.reference_field}>
                 {year}
                 <input
                   inputMode="decimal"
                   aria-label={`${year} (${unit})`}
-                  title={missing && entry?.lbsPerAcre == null ? t.requiredYields : `${year} · ${yieldInput(entry, unit, t.locale) || placeholder} ${unit}`}
+                  aria-invalid={entry?.lbsPerAcre != null && !isValidHarvestedYield(entry.lbsPerAcre)}
+                  title={!preset && entry?.lbsPerAcre == null ? t.requiredYields : `${year} · ${yieldInput(entry, unit, t.locale) || placeholder} ${unit}`}
                   placeholder={placeholder}
                   value={yieldInput(entry, unit, t.locale)}
                   onChange={event => {
@@ -505,7 +508,7 @@ export function FieldApp() {
           {activity && <span className="task-progress">{activity.phase === "planting" ? t.plantingStage : t.seasonStage} · {activity.year} · {activity.provider}</span>}
           <progress max={100} value={progress} aria-label={t.reading} />
         </div>}
-        {!canEstimate ? <p className="season-guard">{missing && years.length >= 2 ? t.requiredYields : t.needSeasons}</p> : null}
+        {!canEstimate ? <p className="season-guard">{invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
         {result ? <Results lang={lang} unit={unit} payload={result} /> : (

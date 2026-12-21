@@ -1,5 +1,5 @@
 import { messages, type Language } from "./i18n";
-import { DEFAULT_YIELD_UNIT, MAX_YIELD, type YieldUnit, yieldNumber } from "./yield-units";
+import { DEFAULT_YIELD_UNIT, YIELD_RANGE_ERROR, type YieldUnit } from "./yield-units";
 
 // Keep the existing English API contract. Translate at render time so visible notices
 // also change language when the user switches during a request.
@@ -64,16 +64,16 @@ const notices: Record<string, [string, string]> = {
   "This KMZ archive does not contain a KML file.": ["El KMZ no contiene ningún KML.", "O KMZ não contém um KML."],
   "This zip does not contain a shapefile or KML. Include the .shp, .dbf, and .shx files.": ["Falta un shapefile o KML. Incluye .shp, .dbf y .shx.", "Falta um shapefile ou KML. Inclua .shp, .dbf e .shx."],
   "Copernicus scenes were found, but the field pixels could not be read.": ["No se pudieron leer los píxeles de la parcela en las imágenes de Copernicus.", "Não foi possível ler os pixels do talhão nas imagens do Copernicus."],
-  "Choose a Texas NASS preset or Field.": ["Elige un valor NASS de Texas o Parcela.", "Escolha um padrão NASS do Texas ou Talhão."],
-  "Choose a Texas NASS preset for this crop, or Field.": ["Elige el valor NASS de Texas de este cultivo, o Parcela.", "Escolha o padrão NASS do Texas desta cultura, ou Talhão."],
+  "Choose a valid yield source.": ["Elige una fuente de rendimiento válida.", "Escolha uma fonte de produtividade válida."],
+  "Texas references require a field in Texas and a matching crop.": ["Las referencias de Texas requieren un lote en Texas y un cultivo compatible.", "As referências do Texas exigem um talhão no Texas e uma cultura compatível."],
 };
 
-export const YIELD_RANGE_ERROR = "A harvested yield must be between 0 and 8,000 lbs/acre.";
+export { YIELD_RANGE_ERROR };
 
 export function notice(text: string | null, lang: Language, unit: YieldUnit = DEFAULT_YIELD_UNIT) {
   if (!text) return "";
   const t = messages[lang];
-  if (text === YIELD_RANGE_ERROR) return `${t.range} ${yieldNumber(MAX_YIELD, unit, t.locale, true)} ${unit}.`;
+  if (text === YIELD_RANGE_ERROR) return t.range.replace("{unit}", unit);
   if (lang === "EN") return text;
   const endYear = text.match(/^Use years from 2015 through (\d{4})\./)?.[1];
   if (endYear) return lang === "ES" ? `Usa años entre 2015 y ${endYear}.` : `Use anos entre 2015 e ${endYear}.`;

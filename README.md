@@ -9,7 +9,11 @@ Type a place name and choose a suggestion, or enter coordinates. Press Enter to 
 
 **FieldYield has been tested only on cotton.** The regression learns from prior harvests, so you can explore other crops. The planting-date rule and seasonal curve may fit them differently.
 
-Choose years when the same crop grew in this field. Enter every historical yield in the same unit. **Field** fills blank cotton years with reference lint yields. Other crops require a yield for every prior year unless you select a matching **Texas NASS** series (cotton, corn, sorghum or winter wheat). Labels below each year identify typed values, references and means. For fields outside Texas, use local harvest records. Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
+Choose years when the same crop grew in this field. Enter every historical yield in the same unit. **Field** uses only your entries. Yields above 8,000 lbs/acre are accepted in any supported unit.
+
+For fields in Texas, you can opt into **Texas NASS** statewide yields for cotton lint, corn, sorghum or winter wheat, or **Driscoll** field records for cotton lint. Your entries override references. Enter any missing years. Choosing another field or crop resets the source to Field. Location is screened locally using the approximate [2024 Census state boundary](https://www.census.gov/geographies/mapping-files/2024/geo/carto-boundary-file.html) at 1:500,000 scale. Near state borders, use your own records.
+
+Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
 
 ## Example output
 
@@ -56,6 +60,8 @@ Developed by **Jose L. Landivar Scott**. FieldYield is a personal project and is
 
 - **Dr. Juan A. Landivar** developed the yield estimation method.
 - **Dr. Pankaj Pal** contributed to FieldYield.
+
+**Related research.** Pal, P., Landivar-Bowles, J., Landivar-Scott, J., et al. (2025). [Unmanned aerial system and machine learning driven Digital-Twin framework for in-season cotton growth forecasting](https://doi.org/10.1016/j.compag.2024.109589). *Computers and Electronics in Agriculture*, 228, 109589. The study uses a four-parameter log-normal curve to model drone-derived cotton canopy cover, canopy volume and ExG. FieldYield uses a three-parameter seasonal curve and fits a separate linear relationship between the seasonal average and harvested yield.
 
 When 10 m Sentinel-2 leaves a cloud gap longer than 15 days, or too few clear dates, in a field of at least 1 hectare, FieldYield can fill the gap with 30 m NASA HLS Landsat (HLSL30 v2.0) scenes. This needs a NASA Earthdata Login: set `EARTHDATA_USERNAME` and `EARTHDATA_PASSWORD` on the server, or `EARTHDATA_TOKEN`. FieldYield reuses or renews the Earthdata token automatically. Without these settings, only Sentinel-2 is used. HLS is never used for MTCI, because Landsat has no red-edge bands.
 

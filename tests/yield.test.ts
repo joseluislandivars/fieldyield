@@ -75,35 +75,33 @@ describe("yield equation", () => {
     expect(readYieldAccept("text/event-stream, application/json")).toBe("sse");
   });
 
-  it("uses Texas NASS by default and Field when selected", () => {
+  it("only uses listed Texas yields for explicit selections", () => {
     const years = [2025, 2024, 2023, 2014];
     const texas = resolveHarvestedYields(years, [], "texas_nass");
     expect(texas.map((row) => row.lbsPerAcre)).toEqual([
       TEXAS_NASS_LINT_LBS_PER_ACRE[2025],
       TEXAS_NASS_LINT_LBS_PER_ACRE[2024],
       TEXAS_NASS_LINT_LBS_PER_ACRE[2023],
-      685,
     ]);
-    expect(texas[3]?.source).toBe("texas_nass_mean");
-    expect(defaultHarvestedYield(2024, "texas_nass").lbsPerAcre).toBe(656);
+    expect(resolveHarvestedYields(years, [], "field")).toEqual([]);
+    expect(defaultHarvestedYield(2024, "texas_nass")?.lbsPerAcre).toBe(656);
     expect(defaultHarvestedYield(2024, "reference_field")).toEqual({ lbsPerAcre: 1071, source: "reference_field" });
-    expect(defaultHarvestedYield(2018, "reference_field")).toEqual({ lbsPerAcre: 1195, source: "reference_field_mean" });
+    expect(defaultHarvestedYield(2018, "reference_field")).toBeNull();
     const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "reference_field");
-    expect(examples.map((row) => row.lbsPerAcre)).toEqual([1071, 1000, 1559, 1195, 1195, 1195, 1410]);
+    expect(examples.map((row) => row.lbsPerAcre)).toEqual([1071, 1000, 1559, 1410]);
     expect(examples[1]?.source).toBe("entered");
-    expect(examples[3]?.source).toBe("reference_field_mean");
-    expect(examples[6]?.source).toBe("reference_field");
+    expect(examples[3]?.source).toBe("reference_field");
   });
 
   it("uses the matching Texas NASS series for sorghum, wheat, and corn", () => {
     expect(nassCropFor("soybean")).toBeNull();
     expect(nassCropFor("custom")).toBeNull();
     expect(defaultHarvestedYield(2024, "texas_nass", "sorghum")).toEqual({ lbsPerAcre: 3472, source: "texas_nass" });
-    expect(defaultHarvestedYield(2014, "texas_nass", "sorghum")).toEqual({ lbsPerAcre: 3248, source: "texas_nass_mean" });
+    expect(defaultHarvestedYield(2014, "texas_nass", "sorghum")).toBeNull();
     expect(defaultHarvestedYield(2026, "texas_nass", "winter_wheat")).toEqual({ lbsPerAcre: 1860, source: "texas_nass" });
-    expect(defaultHarvestedYield(2014, "texas_nass", "winter_wheat")).toEqual({ lbsPerAcre: 1958, source: "texas_nass_mean" });
+    expect(defaultHarvestedYield(2014, "texas_nass", "winter_wheat")).toBeNull();
     expect(defaultHarvestedYield(2022, "texas_nass", "corn")).toEqual({ lbsPerAcre: 5320, source: "texas_nass" });
-    expect(defaultHarvestedYield(2014, "texas_nass", "corn")).toEqual({ lbsPerAcre: 6939, source: "texas_nass_mean" });
+    expect(defaultHarvestedYield(2014, "texas_nass", "corn")).toBeNull();
     expect(TEXAS_NASS_SORGHUM_LBS_PER_ACRE[2015]).toBe(3416);
     expect(TEXAS_NASS_WHEAT_LBS_PER_ACRE[2025]).toBe(2220);
     expect(TEXAS_NASS_CORN_LBS_PER_ACRE[2018]).toBe(6048);
@@ -173,7 +171,7 @@ describe("yield equation", () => {
     });
     expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1071, 640, 1559]);
     expect(landivarFit.equation?.kind).toBe("linear");
-    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Field defaults).");
+    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Driscoll defaults).");
     expect(landivarFit.slopeNote).toBeNull();
 
     const texasLine = variedSeasons({
@@ -451,7 +449,7 @@ describe("field average percent", () => {
     expect(result.equation?.kind).toBe("linear");
     expect(result.equation?.a).toBe(0);
     expect(result.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
-    expect(result.fitNote).toBe("Fit from 3 entered + 2 Field defaults.");
+    expect(result.fitNote).toBe("Fit from 3 earlier seasons (entered).");
     expect(result.fitNote).not.toContain("Linear fit");
     const blank = estimateFromObservations({
       seasonDays: 150,
@@ -466,10 +464,8 @@ describe("field average percent", () => {
         { year: 2021, kind: "prior", observations: flat(0.5, 140) },
       ],
     });
-    expect(blank.equation?.kind).toBe("linear");
-    expect(blank.equation?.a).toBe(0);
-    expect(blank.fitNote).toBe("Fit from 5 earlier seasons (Field defaults).");
-    expect(blank.fitNote).not.toContain("Linear fit");
+    expect(blank.equation).toBeNull();
+    expect(blank.predictedLbsPerAcre).toBeNull();
     expect(blank.percent).toBeCloseTo(result.percent as number, 6);
   });
 

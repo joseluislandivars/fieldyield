@@ -1,12 +1,13 @@
 import { guardApi } from "@/lib/api-access";
 import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
-import { MAX_YIELD } from "@/lib/yield-units";
+import { isTexasField } from "@/lib/texas";
+import { isValidHarvestedYield, readYield, YIELD_RANGE_ERROR } from "@/lib/yield-units";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
 import { bounded, type Activity } from "@/lib/satellite-budget";
 import { fetchSeasonObservations, resolvePlantingDates, type SeasonProgress } from "@/lib/sentinel";
-import { estimateFromObservations, hasYieldDefault, nassCropFor, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
+import { estimateFromObservations, defaultHarvestedYield, hasYieldDefault, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
 import { readPlantingLag } from "@/lib/planting";
 import { parseVegetationIndex, type VegetationIndex } from "@/lib/vegetation";
 
@@ -173,8 +174,12 @@ function parseBody(body: unknown) {
     throw new UserError("Enter at least two earlier seasons with harvested yields to estimate yield.");
   }
   const yields = parseYields(record.yields, priorYears);
-  const yieldDefault = parseYieldDefault(record.yieldDefault, crop);
-  if (!hasYieldDefault(yieldDefault, crop) && new Set(yields.map(row => row.year)).size < priorYears.size) {
+  const yieldDefault = parseYieldDefault(record.yieldDefault);
+  if (yieldDefault !== "field" && (!hasYieldDefault(yieldDefault, crop) || !isTexasField(ring))) {
+    throw new UserError("Texas references require a field in Texas and a matching crop.");
+  }
+  const entered = new Set(yields.map(row => row.year));
+  if ([...priorYears].some(year => !entered.has(year) && !defaultHarvestedYield(year, yieldDefault, crop))) {
     throw new UserError("Enter a field yield for every earlier season of this crop.");
   }
   const vegetationIndex = parseVegetationIndex(record.vegetationIndex);
@@ -185,14 +190,10 @@ function parseBody(body: unknown) {
 
 type YieldRequest = ReturnType<typeof parseBody>;
 
-function parseYieldDefault(value: unknown, crop: string): YieldDefaultSet {
-  if (value == null || value === "") return "reference_field";
-  if (value === "reference_field") return value;
-  if (value === "texas_nass") {
-    if (!nassCropFor(crop)) throw new UserError("Choose a Texas NASS preset for this crop, or Field.");
-    return value;
-  }
-  throw new UserError("Choose a Texas NASS preset or Field.");
+function parseYieldDefault(value: unknown): YieldDefaultSet {
+  if (value == null || value === "" || value === "field") return "field";
+  if (value === "reference_field" || value === "texas_nass") return value;
+  throw new UserError("Choose a valid yield source.");
 }
 
 function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsPerAcre: number }[] {
@@ -204,11 +205,9 @@ function parseYields(value: unknown, allowed: Set<number>): { year: number; lbsP
     const year = Number((row as { year?: unknown }).year);
     const raw = (row as { lbsPerAcre?: unknown }).lbsPerAcre;
     if (raw == null || raw === "") continue;
-    const lbsPerAcre = Number(raw);
     if (!allowed.has(year)) continue;
-    if (!Number.isFinite(lbsPerAcre) || lbsPerAcre < 0 || lbsPerAcre > MAX_YIELD) {
-      throw new UserError("A harvested yield must be between 0 and 8,000 lbs/acre.");
-    }
+    const lbsPerAcre = typeof raw === "string" ? readYield(raw, "lbs/acre").lbsPerAcre : raw;
+    if (!isValidHarvestedYield(lbsPerAcre)) throw new UserError(YIELD_RANGE_ERROR);
     yields.push({ year, lbsPerAcre });
   }
   return yields;
