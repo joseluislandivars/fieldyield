@@ -65,7 +65,7 @@ it("keeps the year labels above their inputs in one grid row", () => {
 });
 
 it("starts in English and switches labels, validation and map tools in place", () => {
-  expect(get('.search-pill [aria-pressed=true]').textContent).toBe("EN");
+  expect(get('.brand-bar [aria-pressed=true]').textContent).toBe("EN");
   click(".primary");
   for (const [n, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${n + 1})`);

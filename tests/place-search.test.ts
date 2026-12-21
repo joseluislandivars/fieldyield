@@ -13,7 +13,7 @@ const places = [
   { id: "2", label: "Santa Cruz de la Sierra", detail: "Extremadura, Spain", lng: -5.84, lat: 39.33 },
 ];
 function render(lang: Language) {
-  act(() => root.render(createElement(PlaceSearch, { lang, setLang: vi.fn(), onPlace })));
+  act(() => root.render(createElement(PlaceSearch, { lang, onPlace })));
 }
 function type(text: string) {
   act(() => {

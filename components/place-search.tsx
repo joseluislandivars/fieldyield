@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { interpretQuery } from "@/lib/geo";
-import { LANGUAGES, messages, type Language } from "@/lib/i18n";
+import { messages, type Language } from "@/lib/i18n";
 import { notice } from "@/lib/notices";
 import type { PlaceSuggestion } from "@/lib/photon";
 
@@ -11,11 +11,10 @@ const unavailable = "Place search is unavailable. Enter latitude and longitude i
 
 type Props = {
   lang: Language;
-  setLang: (lang: Language) => void;
   onPlace: (lng: number, lat: number) => void;
 };
 
-export function PlaceSearch({ lang, setLang, onPlace }: Props) {
+export function PlaceSearch({ lang, onPlace }: Props) {
   const t = messages[lang];
   const listId = useId();
   const submitPending = useRef(false);
@@ -133,20 +132,6 @@ export function PlaceSearch({ lang, setLang, onPlace }: Props) {
           }}
         />
         {busy && <span role="status" className="search-busy">{t.searching}</span>}
-        <div className="languages" role="group" aria-label={t.language}>
-          {LANGUAGES.map(code => (
-            <button key={code} type="button" lang={messages[code].locale} title={messages[code].name}
-              aria-pressed={lang === code} onMouseDown={e => e.preventDefault()}
-              onClick={() => {
-                if (lang !== code) {
-                  reset(open);
-                  setLang(code);
-                }
-              }}>
-              {code}
-            </button>
-          ))}
-        </div>
       </div>
       {expanded && (
         <ul id={listId} role="listbox" aria-label={t.search} className="places glass">
