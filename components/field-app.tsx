@@ -461,15 +461,13 @@ export function FieldApp() {
           </span>
         </label>
         <h2 className="label-with-info">{t.harvested} ({unit})<InfoTip id="cotton-defaults" label={t.info} text={t.cottonDefaults} align="end" /></h2>
-        {inTexas && hasYieldDefault("texas_nass", crop) && (
+        {ring && hasYieldDefault("texas_nass", crop) && (
           <div className="choice" role="group" aria-label={t.preset} aria-describedby="cotton-defaults">
             <button type="button" aria-pressed={yieldDefault === "field"} onClick={() => setYieldDefault("field")}>{t.field}</button>
             <button type="button" aria-pressed={yieldDefault === "texas_nass"} onClick={() => setYieldDefault("texas_nass")}>{nassLabel(crop, t)}</button>
-            {hasYieldDefault("reference_field", crop) && (
-              <button type="button" aria-pressed={yieldDefault === "reference_field"} onClick={() => setYieldDefault("reference_field")}>{t.reference_field}</button>
-            )}
           </div>
         )}
+        {!inTexas && yieldDefault === "texas_nass" && <p className="season-guard">{t.texasNote}</p>}
         <div className="yield-row">
           {years.map(year => {
             const preset = defaultHarvestedYield(year, yieldDefault, crop);
@@ -477,7 +475,7 @@ export function FieldApp() {
             const entry = yields[year];
             return (
               <label className="field" key={year} data-source={entry?.lbsPerAcre != null ? t.typedSource : !preset ? t.requiredSource
-                : yieldDefault === "texas_nass" ? "NASS" : t.reference_field}>
+                : "NASS"}>
                 {year}
                 <input
                   inputMode="decimal"

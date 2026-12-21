@@ -54,3 +54,30 @@ export function createPreviewLimit() {
     return 0;
   };
 }
+
+export type ReleaseEstimate = () => Promise<void>;
+const previewJobs = new Map<string, Set<string>>();
+
+export async function claimEstimate(subject: string, preview: boolean): Promise<ReleaseEstimate | null> {
+  const job = crypto.randomUUID();
+  if (preview) {
+    const jobs = previewJobs.get(subject) ?? new Set<string>();
+    if (jobs.size >= 2) return null;
+    jobs.add(job);
+    previewJobs.set(subject, jobs);
+    return async () => {
+      if (jobs.delete(job) && !jobs.size) previewJobs.delete(subject);
+    };
+  }
+  const digest = createHash("sha256").update(subject).digest();
+  const result = await database().query("SELECT fieldyield_start_estimate($1, $2) AS admitted", [job, digest]);
+  if (!result.rows[0].admitted) return null;
+  return async () => {
+    try {
+      await database().query("DELETE FROM fieldyield_estimates WHERE job = $1", [job]);
+    } catch {
+      // The lease expires automatically. A cleanup failure must not lose a result.
+      console.error("FieldYield could not release an estimate slot.");
+    }
+  };
+}

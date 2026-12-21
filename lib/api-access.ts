@@ -1,5 +1,5 @@
 import { guestId, isLocalPreview } from "./guest";
-import { createPreviewLimit, sharedLimit } from "./api-limits";
+import { claimEstimate, type ReleaseEstimate, createPreviewLimit, sharedLimit } from "./api-limits";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const policies = {
@@ -74,7 +74,7 @@ async function caller(request: Request, route: Route): Promise<string | Response
 
 export function createApiGuard(limitHosted = sharedLimit) {
   const limitPreview = createPreviewLimit();
-  return async (request: Request, route: Route): Promise<Response | null> => {
+  return async (request: Request, route: Route, admitted?: (subject: string) => void): Promise<Response | null> => {
     const site = request.headers.get("sec-fetch-site");
     if (site && site !== "same-origin" && site !== "none") {
       return denied(403, "Open FieldYield directly in your browser.");
@@ -85,7 +85,9 @@ export function createApiGuard(limitHosted = sharedLimit) {
       const { limit, error } = policies[route];
       const limiter = isLocalPreview() ? limitPreview : limitHosted;
       const seconds = await limiter(route, subject, limit);
-      return seconds ? denied(429, error, { "retry-after": String(seconds) }) : null;
+      if (seconds) return denied(429, error, { "retry-after": String(seconds) });
+      admitted?.(subject);
+      return null;
     } catch {
       return denied(503, "Service temporarily unavailable. Please try again.", { "retry-after": "10" });
     }
@@ -93,3 +95,12 @@ export function createApiGuard(limitHosted = sharedLimit) {
 }
 
 export const guardApi = createApiGuard();
+
+export async function reserveEstimate(subject: string): Promise<Response | ReleaseEstimate> {
+  try {
+    return await claimEstimate(subject, isLocalPreview()) ??
+      denied(429, policies.yield.error, { "retry-after": "5" });
+  } catch {
+    return denied(503, "Service temporarily unavailable. Please try again.", { "retry-after": "10" });
+  }
+}

@@ -142,7 +142,7 @@ describe("rolling limits", () => {
 
 it.each([0, 25, 100, -1, 101])("validates a cloud limit of %i%% in the API", async cloudPercent => {
   vi.stubEnv("DATABASE_URL", "postgresql://localhost/test");
-  vi.spyOn(Pool.prototype, "query").mockImplementation(async () => ({ rows: [{ delay: 0 }] }));
+  vi.spyOn(Pool.prototype, "query").mockImplementation(async () => ({ rows: [{ delay: 0, admitted: true }] }));
   const response = await yieldPost(new Request("https://field.example.test/api/yield", {
     method: "POST", headers: identity(await sign()),
     body: JSON.stringify({
@@ -249,7 +249,7 @@ describe("public browser access", () => {
 
   it("admits signed-out estimates, imagery searches and tiles through the hosted limiter", async () => {
     vi.stubEnv("DATABASE_URL", "postgresql://localhost/test");
-    const db = vi.spyOn(Pool.prototype, "query").mockImplementation(async () => ({ rows: [{ delay: 0 }] }));
+    const db = vi.spyOn(Pool.prototype, "query").mockImplementation(async () => ({ rows: [{ delay: 0, admitted: true }] }));
     const post = (path: string, data: unknown) => new Request("https://field.example.test/api/" + path, {
       headers: { ...sameOrigin, "content-type": "application/json" }, method: "POST", body: JSON.stringify(data),
     });
@@ -280,7 +280,7 @@ describe("public browser access", () => {
     expect(image.status).toBe(200);
     expect(image.headers.get("content-type")).toBe("image/png");
     expect(db.mock.calls.map(call => call[1])).toEqual([
-      ["yield", expect.any(Buffer), 8], ["imagery", expect.any(Buffer), 20], ["tile", expect.any(Buffer), 300],
+      ["yield", expect.any(Buffer), 8], [expect.any(String), expect.any(Buffer)], [expect.any(String)], ["imagery", expect.any(Buffer), 20], ["tile", expect.any(Buffer), 300],
     ]);
   });
 

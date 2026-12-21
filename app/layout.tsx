@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+// A unique script nonce is generated on every document request.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "FieldYield",
   description: "Estimate yield from Sentinel-2 imagery and past harvests. Tested only on cotton.",

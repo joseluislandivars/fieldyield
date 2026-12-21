@@ -119,34 +119,34 @@ it("starts in English and switches labels, validation and map tools in place", (
   expect(get(`button[aria-controls="cotton-defaults"]`).getAttribute("aria-expanded")).toBe("true");
 });
 
-it("converts both presets, preserves edits through every unit, and sends canonical inputs once", async () => {
+it("converts the statewide preset, preserves edits through every unit, and sends canonical inputs once", async () => {
   click("#draw");
   expect(historyInputs()[0].placeholder).toBe("");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
   expect(Array.from(document.querySelectorAll("select")).find(select => Array.from(select.options).some(option => option.value === "lbs/acre"))!.value).toBe("lbs/acre");
-  expect(historyInputs()[0].placeholder).toBe("912");
+  expect(historyInputs()[0].placeholder).toBe("618");
   select("kg/ha");
-  expect(historyInputs()[0].placeholder).toBe("1022.22");
-  click(".choice[aria-label='Harvested yield default'] button:nth-child(2)");
   expect(historyInputs()[0].placeholder).toBe("692.69");
+  click(".choice[aria-label='Harvested yield default'] button:first-child");
+  expect(historyInputs()[0].placeholder).toBe("");
   click(".choice[aria-label='Harvested yield default'] button:last-child");
-  expect(historyInputs()[0].placeholder).toBe("1022.22");
+  expect(historyInputs()[0].placeholder).toBe("692.69");
   fill(historyInputs()[0], "1120.85116");
   select("@/ha");
   expect(historyInputs()[0].value).toBe("74.72");
   select("qq/ha");
   expect(historyInputs()[0].value).toBe("24.71");
-  expect(historyInputs()[0].placeholder).toBe("22.54");
+  expect(historyInputs()[0].placeholder).toBe("15.27");
   select("tm/ha");
   expect(historyInputs()[0].value).toBe("1.121");
-  expect(historyInputs()[0].placeholder).toBe("1.022");
+  expect(historyInputs()[0].placeholder).toBe("0.693");
   select("lbs/acre");
   expect(historyInputs()[0].value).toBe("1000");
   select("kg/ha");
   expect(historyInputs()[0].value).toBe("1120.85116");
   fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
   const estimate = estimateFromObservations({
-    seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "reference_field",
+    seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "texas_nass",
     harvestedYieldsLbsPerAcre: [{ year: 2023, lbsPerAcre: 1000 }],
     seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
   });
@@ -159,7 +159,7 @@ it("converts both presets, preserves edits through every unit, and sends canonic
   expect(sent.vegetationIndex).toBe("canopeo");
   expect(sent.yields[0].lbsPerAcre).toBeCloseTo(1000, 10);
   expect(sent.yields[1].lbsPerAcre).toBeNull();
-  expect(sent.yieldDefault).toBe("reference_field");
+  expect(sent.yieldDefault).toBe("texas_nass");
   expect(sent.cloudPercent).toBe(25);
   expect(sent.plantingDate).toBe("2025-03-01");
   expect(sent.crop).toBe("cotton");
@@ -244,7 +244,7 @@ it("still allows selection if storage is disabled", () => {
 
 function fieldPayload() {
   const estimate = estimateFromObservations({
-    seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "reference_field", harvestedYieldsLbsPerAcre: [],
+    seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "texas_nass", harvestedYieldsLbsPerAcre: [],
     seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
   });
   return { dataSource: "sentinel-2", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate };
@@ -296,7 +296,7 @@ it("shows reliability in all languages and hides outdated results until inputs m
   expect(document.querySelector(".chart-download")).toBeNull();
 });
 
-it("switches Texas NASS presets with the crop and hides them for soybean and custom", () => {
+it("switches Texas NASS presets with the crop and hides them for custom", () => {
   const cropSelect = document.querySelector<HTMLSelectElement>("select[aria-label='Crop']")!;
   const choose = (value: string) => act(() => {
     cropSelect.value = value;
@@ -321,7 +321,7 @@ it("switches Texas NASS presets with the crop and hides them for soybean and cus
   expect(get(".choice[aria-label='Harvested yield default'] button:nth-child(2)").textContent).toBe("Wheat Texas NASS");
   expect(historyInputs()[0].placeholder).toBe("2220");
   choose("soybean");
-  expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual([]);
+  expect(get(".choice[aria-describedby='cotton-defaults'] button:last-child").textContent).toBe("Soybean Texas NASS");
   expect(historyInputs()[0].placeholder).toBe("");
   expect(get(".primary").hasAttribute("disabled")).toBe(true);
   expect(cropSelect.compareDocumentPosition(get('input[type="date"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -12,6 +12,20 @@ it("serializes independent database connections and expires the rolling window",
   try {
     await pool.query(await readFile("migrations/001_api_limits.sql", "utf8"));
     await pool.query(await readFile("migrations/002_guest_signing_key.sql", "utf8"));
+    await pool.query(await readFile("migrations/003_estimate_slots.sql", "utf8"));
+    const claim = async (viewer: number) => {
+      const id = randomUUID();
+      const result = await pool.query("SELECT fieldyield_start_estimate($1,$2) AS admitted", [id, Buffer.from([viewer])]);
+      return result.rows[0].admitted ? id : null;
+    };
+    const jobs = (await Promise.all(Array.from({ length: 16 }, () => claim(1)))).filter(Boolean);
+    expect(jobs).toHaveLength(2);
+    expect(await claim(2)).toBeTruthy();
+    await pool.query("DELETE FROM fieldyield_estimates WHERE job=$1", [jobs[0]]);
+    expect(await claim(1)).toBeTruthy();
+    expect(await claim(1)).toBeNull();
+    await pool.query("UPDATE fieldyield_estimates SET expires_at = now() - interval '1 second'");
+    expect(await claim(1)).toBeTruthy();
     const keys = await pool.query("SELECT octet_length(secret) AS bytes FROM fieldyield_guest_key");
     expect(keys.rows).toEqual([{ bytes: 32 }]);
     async function attempt(viewer: number, route = "yield") {

@@ -47,8 +47,8 @@ describe("yield conversions", () => {
     expect(equationText({ a: 0, b: 1000, c: -100, kind: "linear" }, "MTCI", "qq/ha", messages.EN))
       .toBe("Yield (qq/ha) = 24.711 × Mean (MTCI) − 2.471");
     expect(fitSummary({
-      seasonCount: 3, defaultCount: 2, enteredCount: 1, usedMean: true, defaultSet: "reference_field", crop: "cotton",
+      seasonCount: 3, defaultCount: 2, enteredCount: 1, usedMean: true, defaultSet: "texas_nass", crop: "cotton",
       averageLbsPerAcre: 1000, differenceLbsPerAcre: null, relation: null,
-    }, "qq/ha", messages.PT)).toContain("29,53 qq/ha");
+    }, "qq/ha", messages.PT)).toContain("16,93 qq/ha");
   });
 });

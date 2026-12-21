@@ -65,7 +65,7 @@ const notices: Record<string, [string, string]> = {
   "This zip does not contain a shapefile or KML. Include the .shp, .dbf, and .shx files.": ["Falta un shapefile o KML. Incluye .shp, .dbf y .shx.", "Falta um shapefile ou KML. Inclua .shp, .dbf e .shx."],
   "Copernicus scenes were found, but the field pixels could not be read.": ["No se pudieron leer los píxeles de la parcela en las imágenes de Copernicus.", "Não foi possível ler os pixels do talhão nas imagens do Copernicus."],
   "Choose a valid yield source.": ["Elige una fuente de rendimiento válida.", "Escolha uma fonte de produtividade válida."],
-  "Texas references require a field in Texas and a matching crop.": ["Las referencias de Texas requieren un lote en Texas y un cultivo compatible.", "As referências do Texas exigem um talhão no Texas e uma cultura compatível."],
+  "Texas averages require a matching crop.": ["Los promedios de Texas requieren un cultivo compatible.", "As médias do Texas exigem uma cultura compatível."],
 };
 
 export { YIELD_RANGE_ERROR };

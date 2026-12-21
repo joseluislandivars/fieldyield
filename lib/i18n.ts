@@ -1,5 +1,5 @@
 import { vegetationIndexLabel, type VegetationIndex } from "./vegetation";
-import { REFERENCE_FIELD_MEAN_LBS_PER_ACRE, texasNassSeries, type Estimate, type YieldEquation } from "./yield";
+import { texasNassSeries, type Estimate, type YieldEquation } from "./yield";
 import { formatYield, fromLbsPerAcre, type YieldUnit } from "./yield-units";
 
 export const LANGUAGES = ["EN", "ES", "PT"] as const;
@@ -33,11 +33,12 @@ const en = {
   badCustomLag: "Enter a custom lag from 1 to 120 days.",
   cloud: "Cloud cover limit", mask: "Skip images above this limit. Clouds and shadows are excluded from the calculation.",
   index: "Vegetation index", canopy: "Canopy Cover", harvested: "Harvested yield", preset: "Harvested yield default",
-  cottonDefaults: "Use harvests from this field and crop. In Texas, you can opt into statewide NASS yields or Driscoll cotton lint yields. Your entries take priority. Fill any missing years.",
+  cottonDefaults: "Use past yields from this field and crop. If records are missing, choose Texas NASS to fill blank years with statewide averages. Your entries take priority.",
+  texasNote: "Texas averages are for comparison only. Local yields may differ.", texas_nass_soybean: "Soybean Texas NASS",
   typedSource: "Entered", requiredSource: "Required",
   requiredYields: "Enter a field yield for every earlier season of this crop.",
   texas_nass: "Cotton Texas NASS", texas_nass_sorghum: "Sorghum Texas NASS", texas_nass_corn: "Corn Texas NASS", texas_nass_wheat: "Wheat Texas NASS",
-  reference_field: "Driscoll", unit: "Yield unit",
+  unit: "Yield unit",
   units: { "lbs/acre": "lbs/acre", "kg/ha": "kg/ha", "@/ha": "arrobas/ha (@/ha)", "qq/ha": "quintals/ha (qq/ha, 100 lbs each)", "tm/ha": "metric tonnes/ha (tm/ha)" },
   fewDates: "{year} has {count} usable dates. The seasonal curve needs at least {min}.",
   fewCurves: "At least two earlier seasons need usable curves. Check the years and cloud cover.",
@@ -98,11 +99,12 @@ const es: typeof en = {
   badCustomLag: "Ingresa un retraso personalizado de 1 a 120 días.",
   cloud: "Límite de nubosidad", mask: "Se omiten las imágenes que superan este límite. Las nubes y las sombras se excluyen del cálculo.",
   index: "Índice de vegetación", canopy: "Cobertura del dosel", harvested: "Rendimiento cosechado", preset: "Rendimiento predeterminado",
-  cottonDefaults: "Usa cosechas del mismo lote y cultivo. En Texas puedes elegir los promedios estatales del NASS o los rendimientos de fibra de algodón de Driscoll. Tus datos tienen prioridad. Completa los años faltantes.",
+  cottonDefaults: "Usa rendimientos del mismo lote y cultivo. Si te faltan datos, elige NASS de Texas para completar los años en blanco con promedios estatales. Tus datos tienen prioridad.",
+  texasNote: "Los promedios de Texas son orientativos. Los rendimientos locales pueden variar.", texas_nass_soybean: "Soya NASS de Texas",
   typedSource: "Ingresado", requiredSource: "Requerido",
   requiredYields: "Ingresa el rendimiento del lote para cada ciclo anterior de este cultivo.",
   texas_nass: "Algodón NASS de Texas", texas_nass_sorghum: "Sorgo NASS de Texas", texas_nass_corn: "Maíz NASS de Texas", texas_nass_wheat: "Trigo NASS de Texas",
-  reference_field: "Driscoll", unit: "Unidad de rendimiento",
+  unit: "Unidad de rendimiento",
   units: { "lbs/acre": "libras por acre (lbs/acre)", "kg/ha": "kilogramos por hectárea (kg/ha)", "@/ha": "arrobas por hectárea (@/ha)", "qq/ha": "quintales de 100 libras por hectárea (qq/ha)", "tm/ha": "toneladas métricas por hectárea (tm/ha)" },
   fewDates: "Hay {count} fechas útiles en {year}. La curva necesita al menos {min}.",
   fewCurves: "Se necesitan curvas de al menos dos ciclos anteriores. Revisa los años y la nubosidad.",
@@ -163,11 +165,12 @@ const pt: typeof en = {
   badCustomLag: "Insira um intervalo personalizado de 1 a 120 dias.",
   cloud: "Limite de cobertura de nuvens", mask: "Imagens acima deste limite são ignoradas. Nuvens e sombras são excluídas do cálculo.",
   index: "Índice de vegetação", canopy: "Cobertura do dossel", harvested: "Produtividade colhida", preset: "Produtividade padrão",
-  cottonDefaults: "Use safras do mesmo talhão e da mesma cultura. No Texas, você pode escolher as médias estaduais do NASS ou a produtividade de algodão em pluma de Driscoll. Seus dados têm prioridade. Preencha os anos que faltam.",
+  cottonDefaults: "Use a produtividade do mesmo talhão e da mesma cultura. Se faltarem dados, selecione NASS do Texas para preencher os anos em branco com médias estaduais. Seus dados têm prioridade.",
+  texasNote: "As médias do Texas são apenas uma referência. A produtividade local pode variar.", texas_nass_soybean: "Soja NASS do Texas",
   typedSource: "Informado", requiredSource: "Obrigatório",
   requiredYields: "Informe a produtividade do talhão para cada safra anterior desta cultura.",
   texas_nass: "Algodão NASS do Texas", texas_nass_sorghum: "Sorgo NASS do Texas", texas_nass_corn: "Milho NASS do Texas", texas_nass_wheat: "Trigo NASS do Texas",
-  reference_field: "Driscoll", unit: "Unidade de produtividade",
+  unit: "Unidade de produtividade",
   units: { "lbs/acre": "libras por acre (lbs/acre)", "kg/ha": "quilogramas por hectare (kg/ha)", "@/ha": "arrobas por hectare (@/ha)", "qq/ha": "quintais de 100 libras por hectare (qq/ha)", "tm/ha": "toneladas métricas por hectare (tm/ha)" },
   fewDates: "Há {count} datas úteis em {year}. A curva precisa de pelo menos {min}.",
   fewCurves: "São necessárias curvas de pelo menos duas safras anteriores. Confira os anos e a cobertura de nuvens.",
@@ -208,6 +211,7 @@ export function indexName(index: VegetationIndex, t: Labels) {
 }
 
 export function nassLabel(crop: string, t: Labels) {
+  if (crop === "soybean") return t.texas_nass_soybean;
   if (crop === "sorghum") return t.texas_nass_sorghum;
   if (crop === "corn") return t.texas_nass_corn;
   if (crop === "winter_wheat") return t.texas_nass_wheat;
@@ -224,10 +228,8 @@ export function fitSummary(comparison: Estimate["yieldComparison"], unit: YieldU
     : `${seasonCount} ${t.prior} (${defaultCount ? source : t.entered})`;
   const line = `${t.fitFrom} ${counts}.`;
   if (!usedMean) return line;
-  const texas = defaultSet === "texas_nass";
   const series = texasNassSeries(crop);
-  const mean = texas ? series.mean : REFERENCE_FIELD_MEAN_LBS_PER_ACRE;
-  return `${line} ${t.outside} ${texas ? series.outside : "2019–2026"} ${t.use} ${formatYield(mean, unit, t.locale)}.`;
+  return `${line} ${t.outside} ${series.outside} ${t.use} ${formatYield(series.mean, unit, t.locale)}.`;
 }
 
 export function equationText({ b, c }: YieldEquation, index: string, unit: YieldUnit, t: Labels) {

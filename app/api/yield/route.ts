@@ -1,6 +1,5 @@
-import { guardApi } from "@/lib/api-access";
+import { guardApi, reserveEstimate } from "@/lib/api-access";
 import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
-import { isTexasField } from "@/lib/texas";
 import { isValidHarvestedYield, readYield, YIELD_RANGE_ERROR } from "@/lib/yield-units";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
@@ -23,7 +22,8 @@ function timedOut(error: unknown) {
 }
 
 export async function POST(request: Request) {
-  const denial = await guardApi(request, "yield");
+  let subject = "";
+  const denial = await guardApi(request, "yield", id => { subject = id; });
   if (denial) return denial;
   let body: unknown;
   try {
@@ -38,6 +38,8 @@ export async function POST(request: Request) {
     if (error instanceof UserError) return Response.json({ error: error.message }, { status: 400 });
     return Response.json({ error: "The estimate could not be completed." }, { status: 500 });
   }
+  const release = await reserveEstimate(subject);
+  if (release instanceof Response) return release;
   const mode = readYieldAccept(request.headers.get("accept"));
   if (mode === "json") {
     try {
@@ -47,12 +49,14 @@ export async function POST(request: Request) {
       if (timedOut(error)) return Response.json({ error: jsonTimeout }, { status: 504 });
       if (error instanceof UserError) return Response.json({ error: error.message }, { status: 400 });
       return Response.json({ error: "The estimate could not be completed." }, { status: 500 });
+    } finally {
+      await release();
     }
   }
-  return streamYield(input, mode, request.signal);
+  return streamYield(input, mode, request.signal, release);
 }
 
-function streamYield(input: YieldRequest, mode: "ndjson" | "sse", requestSignal: AbortSignal): Response {
+function streamYield(input: YieldRequest, mode: "ndjson" | "sse", requestSignal: AbortSignal, release: () => Promise<void>): Response {
   const disconnect = new AbortController();
   const signal = AbortSignal.any([requestSignal, disconnect.signal]);
   const encoder = new TextEncoder();
@@ -80,9 +84,10 @@ function streamYield(input: YieldRequest, mode: "ndjson" | "sse", requestSignal:
       }).catch(error => {
         const message = timedOut(error) ? timeoutMessage : error instanceof UserError ? error.message : "The estimate could not be completed.";
         send({ type: "error", error: message });
-      }).finally(() => {
+      }).finally(async () => {
         ended = true;
         clearInterval(heartbeat);
+        await release();
         if (!disconnect.signal.aborted) controller.close();
       });
     },
@@ -175,8 +180,8 @@ function parseBody(body: unknown) {
   }
   const yields = parseYields(record.yields, priorYears);
   const yieldDefault = parseYieldDefault(record.yieldDefault);
-  if (yieldDefault !== "field" && (!hasYieldDefault(yieldDefault, crop) || !isTexasField(ring))) {
-    throw new UserError("Texas references require a field in Texas and a matching crop.");
+  if (yieldDefault !== "field" && !hasYieldDefault(yieldDefault, crop)) {
+    throw new UserError("Texas averages require a matching crop.");
   }
   const entered = new Set(yields.map(row => row.year));
   if ([...priorYears].some(year => !entered.has(year) && !defaultHarvestedYield(year, yieldDefault, crop))) {
@@ -192,7 +197,7 @@ type YieldRequest = ReturnType<typeof parseBody>;
 
 function parseYieldDefault(value: unknown): YieldDefaultSet {
   if (value == null || value === "" || value === "field") return "field";
-  if (value === "reference_field" || value === "texas_nass") return value;
+  if (value === "texas_nass") return value;
   throw new UserError("Choose a valid yield source.");
 }
 

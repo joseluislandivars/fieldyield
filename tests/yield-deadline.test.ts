@@ -2,7 +2,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/yield/route";
 import { satelliteSignal } from "@/lib/satellite-budget";
 
-vi.mock("@/lib/api-access", () => ({ guardApi: async () => null }));
+vi.mock("@/lib/api-access", async () => {
+  const { claimEstimate } = await import("@/lib/api-limits");
+  return {
+    guardApi: async () => null,
+    reserveEstimate: async () => await claimEstimate("test", true) ?? new Response(null, { status: 429 }),
+  };
+});
 vi.mock("@/lib/sentinel", () => ({
   resolvePlantingDates: async () => {
     const signal = satelliteSignal();
@@ -41,4 +47,17 @@ it("returns an actionable JSON timeout before the proxy closes the connection", 
   const res = await pending;
   expect(res.status).toBe(504);
   expect(await res.text()).toContain("application/x-ndjson");
+});
+
+it("holds both stream slots through completion and returns them on cancel", async () => {
+  const a = await POST(request("application/x-ndjson"));
+  const b = await POST(request("text/event-stream"));
+  expect((await POST(request("application/json"))).status).toBe(429);
+  await a.body!.cancel();
+  await vi.waitFor(async () => {
+    const next = await POST(request("application/x-ndjson"));
+    expect(next.status).toBe(200);
+    await next.body!.cancel();
+  });
+  await b.body!.cancel();
 });

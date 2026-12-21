@@ -13,8 +13,6 @@ import {
   formatVersusFieldAverage,
 } from "@/lib/format";
 import {
-  REFERENCE_FIELD_LINT_LBS_PER_ACRE,
-  REFERENCE_FIELD_MEAN_LBS_PER_ACRE,
   LANDIVAR_2019_MODELED_NDVI,
   NEGATIVE_SLOPE_NOTE,
   clampModeledNdvi,
@@ -57,17 +55,6 @@ describe("2019 R Avg", () => {
 describe("yield equation", () => {
   it("has no hardcoded video equation", () => {
     expect("VIDEO_EQUATION" in yieldMath).toBe(false);
-    expect(REFERENCE_FIELD_LINT_LBS_PER_ACRE).toEqual({
-      2019: 1380,
-      2020: 1559,
-      2021: 1628,
-      2022: 640,
-      2023: 912,
-      2024: 1071,
-      2025: 1410,
-      2026: 957,
-    });
-    expect(REFERENCE_FIELD_MEAN_LBS_PER_ACRE).toBe(1195);
     expect(TEXAS_NASS_MEAN_LBS_PER_ACRE).toBe(685);
     expect(readYieldAccept(null)).toBe("json");
     expect(readYieldAccept("application/json")).toBe("json");
@@ -85,16 +72,16 @@ describe("yield equation", () => {
     ]);
     expect(resolveHarvestedYields(years, [], "field")).toEqual([]);
     expect(defaultHarvestedYield(2024, "texas_nass")?.lbsPerAcre).toBe(656);
-    expect(defaultHarvestedYield(2024, "reference_field")).toEqual({ lbsPerAcre: 1071, source: "reference_field" });
-    expect(defaultHarvestedYield(2018, "reference_field")).toBeNull();
-    const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "reference_field");
-    expect(examples.map((row) => row.lbsPerAcre)).toEqual([1071, 1000, 1559, 1410]);
+    const examples = resolveHarvestedYields([2024, 2022, 2020, 2018, 2016, 2015, 2025], [{ year: 2022, lbsPerAcre: 1000 }], "texas_nass");
+    expect(examples.map((row) => row.lbsPerAcre)).toEqual([656, 1000, 696, 783, 748, 610, 628]);
     expect(examples[1]?.source).toBe("entered");
-    expect(examples[3]?.source).toBe("reference_field");
+    expect(examples[3]?.source).toBe("texas_nass");
   });
 
   it("uses the matching Texas NASS series for sorghum, wheat, and corn", () => {
-    expect(nassCropFor("soybean")).toBeNull();
+    expect(nassCropFor("soybean")).toBe("soybean");
+    expect(defaultHarvestedYield(2023, "texas_nass", "soybean")?.lbsPerAcre).toBe(1500);
+    expect(defaultHarvestedYield(2024, "texas_nass", "soybean")?.lbsPerAcre).toBe(1920);
     expect(nassCropFor("custom")).toBeNull();
     expect(defaultHarvestedYield(2024, "texas_nass", "sorghum")).toEqual({ lbsPerAcre: 3472, source: "texas_nass" });
     expect(defaultHarvestedYield(2014, "texas_nass", "sorghum")).toBeNull();
@@ -151,7 +138,7 @@ describe("yield equation", () => {
         { year: 2024, ndvi: 0.6, yield: 2000 },
       ],
       currentNdvi: 0.5,
-      yieldDefault: "reference_field",
+      yieldDefault: "texas_nass",
     });
     expect(linear.equation?.kind).toBe("linear");
     expect(linear.equation?.a).toBe(0);
@@ -160,20 +147,6 @@ describe("yield equation", () => {
     expect(linear.slopeNote).toBeNull();
     expect(linear.predictedLbsPerAcre).toBeGreaterThanOrEqual(0);
     expect(linear.yieldComparison?.averageLbsPerAcre).toBe(1500);
-    const landivarFit = variedSeasons({
-      priors: [
-        { year: 2024, ndvi: 0.4, yield: null },
-        { year: 2022, ndvi: 0.5, yield: null },
-        { year: 2020, ndvi: 0.6, yield: null },
-      ],
-      currentNdvi: 0.55,
-      yieldDefault: "reference_field",
-    });
-    expect(landivarFit.harvestedYields.map((row) => row.lbsPerAcre)).toEqual([1071, 640, 1559]);
-    expect(landivarFit.equation?.kind).toBe("linear");
-    expect(landivarFit.fitNote).toBe("Fit from 3 earlier seasons (Driscoll defaults).");
-    expect(landivarFit.slopeNote).toBeNull();
-
     const texasLine = variedSeasons({
       priors: [
         { year: 2023, ndvi: 0.35, yield: null },
@@ -732,7 +705,7 @@ function priorFlats(value: number): SeasonInput[] {
 function variedSeasons(options: {
   priors: { year: number; ndvi: number; yield: number | null }[];
   currentNdvi: number;
-  yieldDefault: "texas_nass" | "reference_field";
+  yieldDefault: "texas_nass" | "field";
 }) {
   return estimateFromObservations({
     seasonDays: 150,

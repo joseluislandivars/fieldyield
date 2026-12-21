@@ -11,7 +11,9 @@ Type a place name and choose a suggestion, or enter coordinates. Press Enter to 
 
 Choose years when the same crop grew in this field. Enter every historical yield in the same unit. **Field** uses only your entries. Yields above 8,000 lbs/acre are accepted in any supported unit.
 
-For fields in Texas, you can opt into **Texas NASS** statewide yields for cotton lint, corn, sorghum or winter wheat, or **Driscoll** field records for cotton lint. Your entries override references. Enter any missing years. Choosing another field or crop resets the source to Field. Location is screened locally using the approximate [2024 Census state boundary](https://www.census.gov/geographies/mapping-files/2024/geo/carto-boundary-file.html) at 1:500,000 scale. Near state borders, use your own records.
+**Field** is the default. If records are missing, choose **Texas NASS** to fill blank years with statewide averages for cotton lint, corn, soybean, sorghum or winter wheat. These are rough benchmarks, especially outside Texas. Your entries take priority. Enter yields for any missing years and for Custom crops. Changing the crop or field resets the source.
+
+Texas soybean yields come from USDA NASS *Crop Production* summaries for [2015–17](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2018-01-12), [2018–20](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2021-01-12), [2021–23](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2024-01-12) and [2023–25](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2026-01-12), converted at 60 lbs/bu.
 
 Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
 
