@@ -94,6 +94,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(`.choice[aria-label='${t.index}'] button[aria-pressed=true]`).textContent).toBe(t.canopy);
     expect(get(`input[type="date"]`).closest("label")?.textContent).toContain(t.planting);
+    expect(document.querySelectorAll('input[type="date"]')[1]?.closest("label")?.textContent).toContain(t.asOf);
     expect(document.querySelector<HTMLSelectElement>(`select[aria-label='${t.crop}']`)!.value).toBe("cotton");
     expect(Array.from(document.querySelectorAll(`select[aria-label='${t.crop}'] option`), option => option.textContent)).toEqual([t.cotton, t.corn, t.soybean, t.sorghum, t.winterWheat, t.custom]);
     expect(get(".entered-check").textContent).toContain(t.useEnteredDate);
@@ -162,6 +163,7 @@ it("converts the statewide preset, preserves edits through every unit, and sends
   expect(sent.yieldDefault).toBe("texas_nass");
   expect(sent.cloudPercent).toBe(25);
   expect(sent.plantingDate).toBe("2025-03-01");
+  expect(sent.asOfDate).toBe("");
   expect(sent.crop).toBe("cotton");
   expect(sent.plantingLagDays).toBe(40);
   expect(sent.useEnteredPlantingDate).toBe(false);
@@ -399,8 +401,8 @@ it("keeps progress visible without displaying imagery source details", async () 
   await act(async () => get(".primary").click());
   const event = { type: "progress", percent: 42, year: 2022, provider: "Earth Search", phase: "season" };
   await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n")));
-  expect(get(".satellite-status progress").getAttribute("value")).toBe("42");
-  expect(get(".satellite-status").textContent?.trim()).toBe("");
+  expect(document.querySelector(".satellite-status")).toBeNull();
+  expect(document.querySelector("progress")).toBeNull();
   expect(get(".primary").textContent).toContain("42%");
   await act(async () => stream.close());
 });

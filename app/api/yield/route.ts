@@ -1,5 +1,5 @@
 import { guardApi, reserveEstimate } from "@/lib/api-access";
-import { chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
+import { capCurrentSeason, chicagoToday, daysBetween, isIsoDate, parseIncludedYears, seasonYears, windowsFromPlantings } from "@/lib/dates";
 import { isValidHarvestedYield, readYield, YIELD_RANGE_ERROR } from "@/lib/yield-units";
 import { DEFAULT_CLOUD_PERCENT } from "@/lib/format";
 import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
@@ -108,7 +108,7 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
   const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache, onProgress, input.plantingLagDays, input.useEnteredDate);
   const resolved = plantings.find((row) => row.year === targetYear && isIsoDate(row.date));
   const plantingDate = resolved?.date ?? input.plantingDate;
-  const windows = windowsFromPlantings(plantings, input.seasonDays, targetYear);
+  const windows = capCurrentSeason(windowsFromPlantings(plantings, input.seasonDays, targetYear), input.asOfDate);
   const fetched = await Promise.all(
     windows.map(async (window) => {
       const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache, onProgress, input.vegetationIndex);
@@ -130,7 +130,7 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     yieldDefault: input.yieldDefault,
     crop: input.crop,
     vegetationIndex: input.vegetationIndex,
-    todayDaysAfterPlanting: daysBetween(plantingDate, chicagoToday()),
+    todayDaysAfterPlanting: daysBetween(plantingDate, input.asOfDate && input.asOfDate < chicagoToday() ? input.asOfDate : chicagoToday()),
   });
   return {
     dataSource: "sentinel-2",
@@ -190,7 +190,10 @@ function parseBody(body: unknown) {
   const vegetationIndex = parseVegetationIndex(record.vegetationIndex);
   if (!vegetationIndex) throw new UserError("Choose Canopy Cover, ExG, GNDVI, NDVI, or MTCI.");
   const useEnteredDate = record.useEnteredPlantingDate === true;
-  return { ring, plantingDate, crop, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears, yieldDefault, vegetationIndex, plantingLagDays, useEnteredDate };
+  const asOfDate = typeof record.asOfDate === "string" ? record.asOfDate.trim() : "";
+  if (asOfDate && !isIsoDate(asOfDate)) throw new UserError("Enter an as-of date, or leave it blank.");
+  if (asOfDate && asOfDate < plantingDate) throw new UserError("The as-of date must be on or after the planting date.");
+  return { ring, plantingDate, crop, seasonDays: Math.round(seasonDays), cloudPercent, yields, includedYears, yieldDefault, vegetationIndex, plantingLagDays, useEnteredDate, asOfDate: asOfDate || null };
 }
 
 type YieldRequest = ReturnType<typeof parseBody>;

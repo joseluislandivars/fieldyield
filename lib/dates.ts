@@ -109,6 +109,15 @@ export function windowsFromPlantings(plantings: YearPlanting[], seasonDays: numb
     }));
 }
 
+/** Cap only the current season at the as-of date. Earlier seasons keep the full season length. */
+export function capCurrentSeason(windows: SeasonWindow[], asOfDate: string | null): SeasonWindow[] {
+  if (!asOfDate || !isIsoDate(asOfDate)) return windows;
+  return windows.map((window) => {
+    if (window.kind !== "current" || asOfDate >= window.end) return window;
+    return { ...window, end: asOfDate < window.start ? window.start : asOfDate };
+  });
+}
+
 export type IncludedYearsRead =
   | { kind: "blank" }
   | { kind: "ready"; years: number[] }

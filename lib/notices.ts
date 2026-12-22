@@ -29,6 +29,8 @@ const notices: Record<string, [string, string]> = {
   "Enter years like 2020, 2022, 2024.": ["Ingresa años como 2020, 2022, 2024.", "Insira anos como 2020, 2022, 2024."],
   "List at most 12 years.": ["Ingresa un máximo de 12 años.", "Insira no máximo 12 anos."],
   "Enter a planting date.": ["Ingresa una fecha de siembra.", "Insira uma data de plantio."],
+  "Enter an as-of date, or leave it blank.": ["Ingresa una fecha de corte, o déjala en blanco.", "Insira uma data de corte, ou deixe em branco."],
+  "The as-of date must be on or after the planting date.": ["La fecha de corte debe ser igual o posterior a la siembra.", "A data de corte deve ser igual ou posterior ao plantio."],
   "Choose a planting year from 2017 onward.": ["Elige un año de siembra a partir de 2017.", "Escolha um ano de plantio a partir de 2017."],
   "Season length must be between 30 and 300 days.": ["El ciclo debe durar entre 30 y 300 días.", "O ciclo deve durar entre 30 e 300 dias."],
   "Choose cotton, corn, soybean, sorghum, winter wheat, or custom.": ["Elige algodón, maíz, soya, sorgo, trigo de invierno o personalizado.", "Escolha algodão, milho, soja, sorgo, trigo de inverno ou personalizado."],

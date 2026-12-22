@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonYears, windowsFromPlantings, type YearPlanting } from "@/lib/dates";
+import { addDays, capCurrentSeason, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonYears, windowsFromPlantings, type YearPlanting } from "@/lib/dates";
 import { reflectanceOffset } from "@/lib/sentinel";
 import {
   formatAcres,
@@ -613,6 +613,16 @@ describe("planting date assumption", () => {
     ]);
     expect(windows[1]?.end).toBe(addDays("2024-04-02", 150));
     expect(windows.map((window) => window.start)).not.toContain("2024-03-19");
+  });
+
+  it("caps only the current season when an as-of date is set", () => {
+    const plantings: YearPlanting[] = [
+      { year: 2026, date: "2026-03-19", source: "entered" },
+      { year: 2024, date: "2024-04-02", source: "estimated" },
+    ];
+    const windows = capCurrentSeason(windowsFromPlantings(plantings, 150, 2026), "2026-06-01");
+    expect(windows.find((window) => window.kind === "current")?.end).toBe("2026-06-01");
+    expect(windows.find((window) => window.year === 2024)?.end).toBe(addDays("2024-04-02", 150));
   });
 
   it("downloads and models only the listed years, and keeps the previous five when blank", () => {
