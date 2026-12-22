@@ -17,8 +17,7 @@ let root: Root;
 const get = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const historyInputs = () => Array.from(document.querySelectorAll<HTMLInputElement>(".yield-row input"));
 const button = () => get<HTMLButtonElement>(".primary");
-const presetButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".choice button"))
-  .filter((item) => /Texas NASS$/.test(item.textContent ?? "") || item.textContent === "Field");
+const presetButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".choice[aria-describedby='cotton-defaults'] button"));
 const yearsBox = () => get<HTMLInputElement>('[placeholder="2020, 2022, 2024"]');
 
 function fill(input: HTMLInputElement, value: string) {
@@ -50,6 +49,16 @@ afterEach(() => {
 });
 
 describe("two earlier seasons guard in the form", () => {
+  it("offers only field entries and the statewide reference for a Texas field in every language", () => {
+    for (const lang of ["EN", "ES", "PT"] as const) {
+      const language = Array.from(document.querySelectorAll<HTMLButtonElement>(".languages button"))
+        .find(item => item.textContent === lang)!;
+      act(() => language.click());
+      expect(presetButtons().map(item => item.textContent)).toEqual([messages[lang].field, messages[lang].texas_nass]);
+      expect(presetButtons()[0].getAttribute("aria-pressed")).toBe("true");
+    }
+  });
+
   it("requires opt-in even in Texas and resets the source on redraw", () => {
     expect(historyInputs().every(input => !input.placeholder)).toBe(true);
     expect(button().disabled).toBe(true);

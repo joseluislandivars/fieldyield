@@ -1025,21 +1025,6 @@ td.num {
 .crop-guide summary { cursor: pointer; font-weight: 500; color: var(--muted); font-size: 12px; }
 .crop-guide p { margin: 5px 0 0; line-height: 1.45; }
 
-.task-progress::before {
-  content: "";
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 2px solid #007aff33;
-  border-top-color: #007aff;
-  border-radius: 50%;
-  margin-right: 6px;
-  vertical-align: -2px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .task-progress::before { animation: task-spin .85s linear infinite; }
-}
-@keyframes task-spin { to { transform: rotate(360deg); } }
 [data-sonner-toast][data-type="error"], .banner[role="alert"] {
   background: #fff4f2;
   color: #9f2d20;

@@ -108,7 +108,6 @@ export function FieldApp() {
   }
 
   const [vegetationIndex, setVegetationIndex] = useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX);
-  const [activity, setActivity] = useState<{ year: number; phase: string; provider: string } | null>(null);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -187,7 +186,6 @@ export function FieldApp() {
     }
     setBusy(true);
     setProgress(0);
-    setActivity(null);
     setCompleted(null);
     try {
       const response = await fetch("/api/yield", {
@@ -224,12 +222,9 @@ export function FieldApp() {
         for (const line of lines) {
           const trimmed = line.startsWith("data:") ? line.slice(5).trim() : line.trim();
           if (!trimmed) continue;
-          const event = JSON.parse(trimmed) as { type?: string; percent?: number; year?: number; provider?: string; phase?: string; error?: string } & YieldPayload;
+          const event = JSON.parse(trimmed) as { type?: string; percent?: number; error?: string } & YieldPayload;
           if (event.type === "progress" && typeof event.percent === "number") {
             setProgress(event.percent);
-            if (event.year && event.provider && event.phase) {
-              setActivity({ year: event.year, provider: event.provider, phase: event.phase });
-            }
           }
           if (event.type === "error") {
             setError(event.error ?? "The estimate did not finish.");
@@ -503,7 +498,6 @@ export function FieldApp() {
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
         {busy && <div role="status" className="satellite-status">
-          {activity && <span className="task-progress">{activity.phase === "planting" ? t.plantingStage : t.seasonStage} · {activity.year} · {activity.provider}</span>}
           <progress max={100} value={progress} aria-label={t.reading} />
         </div>}
         {!canEstimate ? <p className="season-guard">{invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}

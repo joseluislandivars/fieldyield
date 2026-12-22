@@ -388,6 +388,23 @@ it("pads an uploaded boundary into the open map beside the desktop sheet", () =>
   expect(uploadFitPadding(420, 472, 800, 404)).toEqual({ top: 120, right: 48, bottom: 420, left: 48 });
 });
 
+it("keeps progress visible without displaying imagery source details", async () => {
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  vi.stubGlobal("fetch", async () => new Response(new ReadableStream({
+    start(controller) { stream = controller; },
+  }), { headers: { "content-type": "application/x-ndjson" } }));
+  click("#draw");
+  click(".choice[aria-describedby='cotton-defaults'] button:last-child");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  await act(async () => get(".primary").click());
+  const event = { type: "progress", percent: 42, year: 2022, provider: "Earth Search", phase: "season" };
+  await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n")));
+  expect(get(".satellite-status progress").getAttribute("value")).toBe("42");
+  expect(get(".satellite-status").textContent?.trim()).toBe("");
+  expect(get(".primary").textContent).toContain("42%");
+  await act(async () => stream.close());
+});
+
 it("shows an error when the estimate stream ends without a result", async () => {
   vi.stubGlobal("fetch", async () => new Response(
     JSON.stringify({ type: "progress", percent: 30 }) + "\n",
