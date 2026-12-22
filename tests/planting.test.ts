@@ -306,3 +306,9 @@ describe("confidence-weighted planting-date blending", () => {
     expect(forced[1]).toEqual({ year: 2020, date: "2020-03-05", source: "estimated" });
   });
 });
+
+it("limits the planting search to imagery available as of the forecast", () => {
+  expect(plantingSearchWindow(2026, "2026-03-19", 40, "2026-04-20"))
+    .toEqual({ start: "2026-02-17", end: "2026-04-20" });
+  expect(plantingSearchWindow(2026, "2026-03-19", 40, "2026-01-20")).toBeNull();
+});

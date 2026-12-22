@@ -3,6 +3,7 @@
 import { ChevronDown, FileUp, Info, Layers, Minus, Pentagon, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { CountyBenchmark } from "@/components/county-benchmark";
 import { PlaceSearch } from "@/components/place-search";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
@@ -47,6 +48,7 @@ type YieldPayload = {
   fetchNotes: string[];
   seasonSpans: { year: number; kind: "current" | "prior"; start: string; end: string }[];
   estimate: Estimate;
+  experimental?: Estimate | null;
   vegetationIndex?: VegetationIndex;
 };
 
@@ -499,6 +501,8 @@ export function FieldApp() {
             );
           })}
         </div>
+        {ring && crop === "cotton" && isIsoDate(plantingDate) && years.length > 0 &&
+          <CountyBenchmark ring={ring} years={years} targetYear={Number(plantingDate.slice(0, 4))} t={t} unit={unit} />}
         <button
           type="button"
           className={busy ? "primary is-busy" : "primary"}
@@ -511,7 +515,7 @@ export function FieldApp() {
         {!canEstimate ? <p className="season-guard">{invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
-        {result ? <Results lang={lang} unit={unit} payload={result} /> : (
+        {result ? <Results key={request} lang={lang} unit={unit} payload={result} /> : (
           <div className="stat">
             <div className="stat-label">{t.predicted}</div>
             <div className="stat-value">— <span className="stat-unit">{unit}</span></div>
@@ -530,27 +534,32 @@ function Reliability({ estimate, t }: { estimate: Estimate; t: Labels }) {
   const info = predictionReliability(estimate);
   if (!info) return null;
   return (
-    <details className="reliability">
-      <summary>{t.reliability} <strong className={info.level}>{t[info.level]}</strong></summary>
-      <div className="help">
-        <p>{t.seasonsUsed} · {info.seasons}</p>
-        <p>{t.historyFit} (R²) · {info.r2 == null ? t.unavailable : info.r2.toLocaleString(t.locale, { maximumFractionDigits: 2 })}</p>
-        <p>{t.targetDates} · {info.dates}</p>
-        <p>{t.latestDay} · {info.lastDay ?? t.unavailable}</p>
-        {estimate.extrapolated && <p>{t.projection}</p>}
-        {info.weakHistory && <p>{t.weakHistory}</p>}
-        {info.sparse && <p>{t.sparse}</p>}
-        {info.outside && <p>{t.outsideRange}</p>}
-        {info.presets && <p>{t.presets}</p>}
-        <p>{t.guide}</p>
-      </div>
-    </details>
+    <>
+      {info.insufficientPostPeak && <p role="status" className="peak-warning">{t.peakWarning}</p>}
+      <details className="reliability">
+        <summary>{t.reliability} <strong className={info.level}>{t[info.level]}</strong></summary>
+        <div className="help">
+          <p>{t.seasonsUsed} · {info.seasons}</p>
+          <p>{t.historyFit} (R²) · {info.r2 == null ? t.unavailable : info.r2.toLocaleString(t.locale, { maximumFractionDigits: 2 })}</p>
+          <p>{t.targetDates} · {info.dates}</p>
+          {info.postPeakDates != null && <p>{t.postPeak} · {info.postPeakDates}</p>}
+          <p>{t.latestDay} · {info.lastDay ?? t.unavailable}</p>
+          {estimate.extrapolated && <p>{t.projection}</p>}
+          {info.weakHistory && <p>{t.weakHistory}</p>}
+          {info.sparse && <p>{t.sparse}</p>}
+          {info.outside && <p>{t.outsideRange}</p>}
+          {info.presets && <p>{t.presets}</p>}
+          <p>{t.guide}</p>
+        </div>
+      </details>
+    </>
   );
 }
 
 function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Language; unit: YieldUnit }) {
   const t = messages[lang];
-  const estimate = payload.estimate;
+  const [useExperimental, setUseExperimental] = useState(false);
+  const estimate = useExperimental && payload.experimental ? payload.experimental : payload.estimate;
   const percent = estimate.percent;
   const through = estimate.percentThroughDay;
   const target = estimate.curves.find(curve => curve.kind === "current");
@@ -560,8 +569,21 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
   return (
     <div>
       {payload.dataSource === "sample" ? <p className="banner">{t.sample}</p> : null}
+      {payload.experimental && (
+        <>
+          <div className="forecast-options" role="group" aria-label={t.curveModel}>
+            {[payload.estimate, payload.experimental].map((forecast, i) => (
+              <button key={i} type="button" aria-pressed={useExperimental === (i === 1)} onClick={() => setUseExperimental(i === 1)}>
+                <span>{i === 0 ? "3P · " + t.standardModel : "4P · " + t.experimental}</span>
+                <strong>{forecast.predictedLbsPerAcre == null ? t.unavailable : formatYield(forecast.predictedLbsPerAcre, unit, t.locale)}</strong>
+              </button>
+            ))}
+          </div>
+          <p className="help">{t.modelNote}</p>
+        </>
+      )}
       <div className="stat">
-        <div className="stat-label">{t.predicted}</div>
+        <div className="stat-label">{t.predicted}{estimate.model && " · " + estimate.model}</div>
         <div className="stat-value">
           {estimate.predictedLbsPerAcre == null ? t.unavailable : formatYield(estimate.predictedLbsPerAcre, unit, t.locale)}
         </div>
@@ -753,7 +775,7 @@ function CurveChart({
           className={button.className}
           onClick={() => {
             setDownloadFailed(false);
-            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t, sample), ndviPngPixelSize(chart)).catch(() => setDownloadFailed(true));
+            void downloadNdviPng(renderNdviPngSvg(chart), ndviPngFilename(targetYear, vegetationIndex, t, sample, estimate.model), ndviPngPixelSize(chart)).catch(() => setDownloadFailed(true));
           }}
         >
           {button.label}

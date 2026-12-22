@@ -26,9 +26,10 @@ export function predictionReliability(estimate: Estimate) {
   const outside = currentRAvg < Math.min(...indices) || currentRAvg > Math.max(...indices);
   const strong = history.length >= 5 && yieldComparison.defaultCount === 0 &&
     target.clearDates >= 12 && coverage >= 0.9 && (target.r2 ?? 0) >= 0.8 && (r2 ?? 0) >= 0.8;
-  const level = weakHistory || sparse || outside ? "limited" : strong ? "strong" : "moderate";
+  const insufficientPostPeak = target.postPeakDates != null && target.postPeakDates < 2;
+  const level = weakHistory || sparse || outside || insufficientPostPeak ? "limited" : strong ? "strong" : "moderate";
   return {
     level, r2, seasons: history.length, dates: target.clearDates, lastDay: target.lastObservationDay,
-    weakHistory, sparse, outside, presets: yieldComparison.defaultCount > 0,
+    weakHistory, sparse, outside, insufficientPostPeak, postPeakDates: target.postPeakDates, presets: yieldComparison.defaultCount > 0,
   } as const;
 }

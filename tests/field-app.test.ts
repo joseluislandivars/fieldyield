@@ -436,3 +436,39 @@ it("flags a streamed estimate if inputs changed before the response arrived", as
   fill(historyInputs()[0], "");
   expect(get(".reliability")).toBeTruthy();
 });
+
+it("keeps the county benchmark separate and switches forecast, evidence and PNG together", async () => {
+  const payload = fieldPayload();
+  const experimental = structuredClone(payload.estimate);
+  experimental.model = "4P";
+  experimental.predictedLbsPerAcre = 876;
+  experimental.curves[0].postPeakDates = 1;
+  const fetchMock = vi.fn(async () => Response.json({ ...payload, experimental }));
+  vi.stubGlobal("fetch", fetchMock);
+  click("#draw");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(get(".county-benchmark summary").textContent).toContain("Nueces, TX");
+  expect(historyInputs().every(input => input.value === "")).toBe(true);
+  expect(document.querySelector<HTMLButtonElement>(".primary")!.disabled).toBe(true);
+  historyInputs().forEach(input => fill(input, "750"));
+  await act(async () => get(".primary").click());
+  expect(get(".forecast-options [aria-pressed=true]").textContent).toContain("3P");
+  click(".forecast-options button:last-child");
+  for (const [i, lang] of LANGUAGES.entries()) {
+    click(`.languages button:nth-child(${i + 1})`);
+    const unit = YIELD_UNITS[i];
+    select(unit);
+    const t = messages[lang];
+    expect(get(".county-benchmark summary").textContent).toContain(formatYield((567 + 1027 + 930) / 3, unit, t.locale));
+    expect(get(".stat-value").textContent).toContain(formatYield(876, unit, t.locale));
+    expect(get(".peak-warning").textContent).toBe(t.peakWarning);
+    click(".chart-download");
+    const [svg, name] = vi.mocked(downloadNdviPng).mock.lastCall!;
+    expect(svg).toContain("4P " + t.experimental);
+    expect(name).toMatch(/-4p\.png$/);
+  }
+  click(".forecast-options button:first-child");
+  expect(document.querySelector(".peak-warning")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

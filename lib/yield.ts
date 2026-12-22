@@ -12,6 +12,7 @@
  * It does not need harvested yields.
  */
 
+import { fitSplitCanopy } from "./split-log-normal";
 import { fitLogNormalNdvi } from "@/lib/log-normal";
 import { DEFAULT_VEGETATION_INDEX, vegetationClamp, type VegetationIndex } from "@/lib/vegetation";
 
@@ -189,6 +190,8 @@ export type SeasonCurve = {
   ok: boolean;
   reason: string | null;
   clearDates: number;
+  peakDay?: number;
+  postPeakDates?: number;
   r2: number | null;
   rAvg: number | null;
   lastObservationDay: number | null;
@@ -212,6 +215,7 @@ export type YieldEquation = {
 };
 
 export type Estimate = {
+  model?: "3P" | "4P";
   seasonDays: number;
   curves: SeasonCurve[];
   currentRAvg: number | null;
@@ -327,11 +331,31 @@ export function fitYieldLinear(
   return { a: 0, b, c, kind: "linear" };
 }
 
+/** Keep the established estimate as the API default. Fit a separate line and
+ * all historical seasons again for the experimental in-season comparison. */
+export function forecastEstimates(input: EstimateInput) {
+  const inSeason = input.todayDaysAfterPlanting >= 0 && input.todayDaysAfterPlanting < input.seasonDays;
+  const seasons = input.seasons.map(season => season.kind === "prior" ? season : {
+    ...season, observations: season.observations.filter(o => o.day <= input.todayDaysAfterPlanting),
+  });
+  const capped = { ...input, seasons };
+  const estimate = estimateFromObservations(capped);
+  const experimental = inSeason && (input.crop ?? "cotton") === "cotton" &&
+    (input.vegetationIndex ?? DEFAULT_VEGETATION_INDEX) === "canopeo" &&
+    estimate.curves.some(curve => curve.kind === "current" && curve.ok && curve.peakDay != null)
+    ? fitEstimate(capped, "4P") : null;
+  return { estimate, experimental };
+}
+
 export function estimateFromObservations(input: EstimateInput): Estimate {
+  return fitEstimate(input, "3P");
+}
+
+function fitEstimate(input: EstimateInput, model: "3P" | "4P"): Estimate {
   const seasonDays = input.seasonDays;
   const grid = fiveDayGrid(seasonDays);
   const index = input.vegetationIndex ?? DEFAULT_VEGETATION_INDEX;
-  const curves = input.seasons.map((season) => fitSeason(season, grid, index, seasonDays));
+  const curves = input.seasons.map((season) => fitSeason(season, grid, index, seasonDays, model));
   const current = curves.find((curve) => curve.kind === "current") ?? null;
   const priors = curves.filter((curve) => curve.kind === "prior");
   const failedYears = priors.filter((curve) => !curve.ok).map((curve) => curve.year);
@@ -407,6 +431,7 @@ export function estimateFromObservations(input: EstimateInput): Estimate {
 
   return {
     seasonDays,
+    model,
     curves,
     currentRAvg,
     predictedLbsPerAcre,
@@ -497,7 +522,7 @@ export function seasonCurveEndDay(observations: readonly Observation[], seasonDa
 const HARVEST_DROP_FRACTION = 0.4;
 const SECOND_CROP_REBOUND = 0.1;
 
-function fitSeason(season: SeasonInput, grid: number[], index: VegetationIndex, seasonDays: number): SeasonCurve {
+function fitSeason(season: SeasonInput, grid: number[], index: VegetationIndex, seasonDays: number, model: "3P" | "4P"): SeasonCurve {
   const cutoff = seasonCurveEndDay(season.observations, seasonDays);
   const observations = season.observations
     .filter((point) => Number.isFinite(point.day) && Number.isFinite(point.ndvi) && point.day <= cutoff)
@@ -517,10 +542,13 @@ function fitSeason(season: SeasonInput, grid: number[], index: VegetationIndex, 
       grid: grid.map((day) => ({ day, ndvi: null })),
     };
   }
-  const fit = fitLogNormalNdvi(
-    observations.map((point) => ({ x: point.day, y: point.ndvi })),
-    vegetationClamp(index),
-  );
+  const points = observations.map(point => ({ x: point.day, y: point.ndvi }));
+  const seed = fitLogNormalNdvi(points, vegetationClamp(index));
+  const fit = model === "4P" && seed.x0 != null && seed.a != null && seed.b != null
+    ? fitSplitCanopy(points, { x0: seed.x0, a: seed.a, b: seed.b }) : seed;
+  const peak = fit.x0;
+  const postPeakDates = peak == null ? undefined
+    : new Set(observations.filter(point => point.day > peak).map(point => point.day)).size;
   const modeled = grid.map((day) => ({ day, ndvi: clampModeledIndex(fit.predict(day), index) }));
   const rAvg = average(
     modeled.map((point) => point.ndvi).filter((value): value is number => value != null && value >= 0),
@@ -531,6 +559,8 @@ function fitSeason(season: SeasonInput, grid: number[], index: VegetationIndex, 
     ok: rAvg != null,
     reason: rAvg == null ? `${season.year} produced no modeled NDVI on the 5-day grid.` : null,
     clearDates,
+    peakDay: peak ?? undefined,
+    postPeakDates,
     r2: fit.r2,
     rAvg,
     lastObservationDay,

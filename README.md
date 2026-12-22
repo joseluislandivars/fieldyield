@@ -13,6 +13,8 @@ Choose years when the same crop grew in this field. Enter every historical yield
 
 **Field** is the default. If records are missing, choose **Texas NASS** to fill blank years with statewide averages for cotton lint, corn, soybean, sorghum or winter wheat. These are rough benchmarks, especially outside Texas. Your entries take priority. Enter yields for any missing years and for Custom crops. Changing the crop or field resets the source.
 
+**County NASS** shows the average and individual upland cotton lint yields for selected years before the target year. It never fills blanks or enters either regression. The [USDA NASS county survey extract](https://quickstats.nass.usda.gov/data/spreadsheet/40D488EE-84D9-32AD-913B-DE3B3ED4BAC5.csv) covers 2018–2025. Only published values count toward the average. The browser locates the field center using simplified [2024 Census boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html). Check the displayed county near borders. See the [rebuild script](scripts/county-nass.py) for sources.
+
 Texas soybean yields come from USDA NASS *Crop Production* summaries for [2015–17](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2018-01-12), [2018–20](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2021-01-12), [2021–23](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2024-01-12) and [2023–25](https://esmis.nal.usda.gov/publication/crop-production-annual-summary/2026-01-12), converted at 60 lbs/bu.
 
 Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
@@ -37,7 +39,9 @@ In the NDVI example, the curve peaks near 0.83, but its **seasonal average is 0.
 
 **Midseason forecasts** project the curve beyond the latest usable image. The index comparison with earlier seasons uses only five-day intervals through that image. To avoid dividing by near-zero values, FieldYield skips percentage comparisons when the historical mean is below 5% of its seasonal peak or below 0.001. These dates still count toward the yield model.
 
-The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
+**Experimental 4P** is available alongside standard 3P for cotton Canopy Cover before the end of the selected season, including historical as-of runs. The [modified log-normal curve](lib/split-log-normal.ts) fits separate widths before and after peak canopy. The standard curve shares one width in log time, which still allows asymmetry in calendar days. Each model refits the historical seasons and its own yield equation. Switch models to update the chart, export and reliability details. Final estimates use 3P only.
+
+Fewer than two distinct usable dates strictly after the selected model’s fitted peak trigger a warning and limit reliability. A projected decline can be poorly constrained even when the fit looks good. The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
 
 ## Display and export
 

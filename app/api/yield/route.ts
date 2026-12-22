@@ -6,7 +6,7 @@ import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
 import { bounded, type Activity } from "@/lib/satellite-budget";
 import { fetchSeasonObservations, resolvePlantingDates, type SeasonProgress } from "@/lib/sentinel";
-import { estimateFromObservations, defaultHarvestedYield, hasYieldDefault, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
+import { forecastEstimates, defaultHarvestedYield, hasYieldDefault, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
 import { readPlantingLag } from "@/lib/planting";
 import { parseVegetationIndex, type VegetationIndex } from "@/lib/vegetation";
 
@@ -105,10 +105,12 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
   const years = seasonYears(input.plantingDate, input.includedYears);
   const targetYear = years.find((row) => row.kind === "current")?.year ?? Number(input.plantingDate.slice(0, 4));
   const cache: SceneCache = new Map();
-  const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache, onProgress, input.plantingLagDays, input.useEnteredDate);
+  const today = chicagoToday();
+  const through = input.asOfDate && input.asOfDate < today ? input.asOfDate : today;
+  const plantings = await resolvePlantingDates(years.map((row) => row.year), input.plantingDate, input.ring, cache, onProgress, input.plantingLagDays, input.useEnteredDate, through);
   const resolved = plantings.find((row) => row.year === targetYear && isIsoDate(row.date));
   const plantingDate = resolved?.date ?? input.plantingDate;
-  const windows = capCurrentSeason(windowsFromPlantings(plantings, input.seasonDays, targetYear), input.asOfDate);
+  const windows = capCurrentSeason(windowsFromPlantings(plantings, input.seasonDays, targetYear), through);
   const fetched = await Promise.all(
     windows.map(async (window) => {
       const result = await fetchSeasonObservations(window, input.ring, input.cloudPercent, cache, onProgress, input.vegetationIndex);
@@ -123,14 +125,14 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     kind: season.window.kind,
     observations: season.observations,
   }));
-  const estimate = estimateFromObservations({
+  const { estimate, experimental } = forecastEstimates({
     seasonDays: input.seasonDays,
     seasons,
     harvestedYieldsLbsPerAcre: input.yields,
     yieldDefault: input.yieldDefault,
     crop: input.crop,
     vegetationIndex: input.vegetationIndex,
-    todayDaysAfterPlanting: daysBetween(plantingDate, input.asOfDate && input.asOfDate < chicagoToday() ? input.asOfDate : chicagoToday()),
+    todayDaysAfterPlanting: daysBetween(plantingDate, through),
   });
   return {
     dataSource: "sentinel-2",
@@ -144,6 +146,7 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     fetchNotes: fetched.flatMap((season) => (season.note ? [`${season.window.year}: ${season.note}`] : [])),
     seasonSpans: windows.map((window) => ({ year: window.year, kind: window.kind, start: window.start, end: window.end })),
     estimate,
+    experimental,
   };
 }
 
