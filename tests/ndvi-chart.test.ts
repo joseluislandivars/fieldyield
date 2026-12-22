@@ -64,6 +64,17 @@ describe("NDVI PNG export", () => {
     expect(Number(legend?.[1])).toBeGreaterThan(chart.height);
   });
 
+  it("draws the target year dashed after the observed day", () => {
+    const chart = buildNdviChart([
+      curve(2026, "current", [0.2, 0.5, 0.7, 0.8]),
+    ], 15, undefined, undefined, 5);
+    const svg = renderNdviPngSvg(chart);
+    expect(chart.series[0]?.projectedPoints).toBeTruthy();
+    expect(svg).toContain('stroke="#7eb6f0"');
+    expect(svg).toContain('stroke-dasharray="2 3"');
+    expect(svg).not.toContain(">Mean (all years)</text>");
+  });
+
   it("omits the field-average line when fewer than two seasons have a curve", () => {
     const svg = renderNdviPngSvg(buildNdviChart([curve(2026, "current", [0.2, null, 0.6])], 150));
     expect(svg).not.toContain("stroke-dasharray");

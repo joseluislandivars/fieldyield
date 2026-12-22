@@ -23,6 +23,7 @@ export type NdviSeries = {
   label: string;
   color: string;
   points: string;
+  projectedPoints: string;
   current: boolean;
 };
 
@@ -72,6 +73,7 @@ export function ndviPngPixelSize(chart: Pick<NdviChart, "exportWidth" | "exportH
 
 export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title?: string,
   display?: { sample?: boolean; t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields"> },
+  observedThroughDay: number | null = null,
 ): NdviChart {
   const t = display?.t ?? messages.EN;
   title ??= indexName(DEFAULT_VEGETATION_INDEX, t);
@@ -92,11 +94,19 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title?
   const yTicks = yTickValues(yMax).map((value) => ({ value, x: left, y: yOf(value), label: value.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }));
   const xTicks = dayTicks(spanDays).map((value) => ({ value, x: xOf(value), y: plotBottom, label: String(value) }));
   const series = curves.flatMap((curve, index) => {
-    const points = curve.grid
-      .filter((point) => point.ndvi != null)
+    const modeled = withSplitPoint(curve.grid, curve.kind === "current" ? observedThroughDay : null);
+    const split = curve.kind === "current" && observedThroughDay != null && observedThroughDay < seasonDays
+      ? observedThroughDay
+      : null;
+    const points = modeled
+      .filter((point) => split == null || point.day <= split)
       .map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`)
       .join(" ");
-    if (!points) return [];
+    const projectedPoints = split == null ? "" : modeled
+      .filter((point) => point.day >= split)
+      .map((point) => `${xOf(point.day)},${yOf(point.ndvi ?? 0)}`)
+      .join(" ");
+    if (!points && !projectedPoints) return [];
     const lbs = curve.kind === "current" ? predicted :
       display?.estimate.harvestedYields.find(row => row.year === curve.year)?.lbsPerAcre;
     const label = display && lbs != null ? `${curve.year} · ${formatYield(lbs, display.unit, t.locale)}` : String(curve.year);
@@ -104,6 +114,7 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title?
       year: curve.year, label,
       color: NDVI_CHART_COLORS[index % NDVI_CHART_COLORS.length] ?? NDVI_CHART_COLORS[0],
       points,
+      projectedPoints,
       current: curve.kind === "current",
     }];
   });
@@ -153,7 +164,10 @@ export function renderNdviPngSvg(chart: NdviChart, scale = NDVI_PNG_SCALE): stri
     ...chart.xTicks.map((tick) => `<g><line x1="${tick.x}" x2="${tick.x}" y1="${chart.plotBottom}" y2="${chart.plotBottom + 5}" stroke="#1d1d1f" stroke-width="1"/><text x="${tick.x}" y="${chart.plotBottom + 18}" text-anchor="middle" font-family="${font}" font-size="11" fill="#6e6e73">${xml(tick.label)}</text></g>`),
     `<text x="${chart.yLabel.x}" y="${chart.yLabel.y}" text-anchor="middle" font-family="${font}" font-size="11" fill="#6e6e73" transform="rotate(-90 ${chart.yLabel.x} ${chart.yLabel.y})">${xml(chart.yLabel.text)}</text>`,
     `<text x="${chart.xLabel.x}" y="${chart.xLabel.y}" text-anchor="middle" font-family="${font}" font-size="11" fill="#6e6e73">${xml(chart.xLabel.text)}</text>`,
-    ...chart.series.map((item) => `<polyline fill="none" stroke="${item.color}" stroke-width="${chart.lineWidth}" stroke-linejoin="round" stroke-linecap="round" points="${item.points}"/>`),
+    ...chart.series.flatMap((item) => [
+      item.points ? `<polyline fill="none" stroke="${item.color}" stroke-width="${chart.lineWidth}" stroke-linejoin="round" stroke-linecap="round" points="${item.points}"/>` : "",
+      item.projectedPoints ? `<polyline fill="none" stroke="#7eb6f0" stroke-width="${chart.lineWidth}" stroke-dasharray="2 3" stroke-linejoin="round" stroke-linecap="round" points="${item.projectedPoints}"/>` : "",
+    ]),
     chart.meanPoints
       ? `<polyline fill="none" stroke="#1d1d1f" stroke-width="${chart.lineWidth}" stroke-dasharray="6 4" stroke-linejoin="round" stroke-linecap="round" points="${chart.meanPoints}"/>`
       : "",
@@ -239,6 +253,17 @@ function dayTicks(seasonDays: number): number[] {
   for (let day = 0; day <= end; day += step) ticks.push(day);
   if (ticks[ticks.length - 1] !== end) ticks.push(end);
   return ticks;
+}
+
+function withSplitPoint(grid: SeasonCurve["grid"], split: number | null): { day: number; ndvi: number }[] {
+  const modeled = grid.filter((point): point is { day: number; ndvi: number } => point.ndvi != null);
+  if (split == null || modeled.some((point) => point.day === split)) return modeled;
+  const before = [...modeled].reverse().find((point) => point.day < split);
+  const after = modeled.find((point) => point.day > split);
+  if (!before || !after) return modeled;
+  const span = after.day - before.day;
+  const ndvi = before.ndvi + ((after.ndvi - before.ndvi) * (split - before.day)) / span;
+  return [...modeled, { day: split, ndvi }].sort((left, right) => left.day - right.day);
 }
 
 function meanNdviPoints(curves: SeasonCurve[]): { day: number; ndvi: number }[] {

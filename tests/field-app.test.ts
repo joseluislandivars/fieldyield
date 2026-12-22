@@ -95,6 +95,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(`.choice[aria-label='${t.index}'] button[aria-pressed=true]`).textContent).toBe(t.canopy);
     expect(get(`input[type="date"]`).closest("label")?.textContent).toContain(t.planting);
     expect(document.querySelectorAll('input[type="date"]')[1]?.closest("label")?.textContent).toContain(t.asOf);
+    expect(t.asOf).toContain(["optional", "opcional", "opcional"][n]);
     expect(document.querySelector<HTMLSelectElement>(`select[aria-label='${t.crop}']`)!.value).toBe("cotton");
     expect(Array.from(document.querySelectorAll(`select[aria-label='${t.crop}'] option`), option => option.textContent)).toEqual([t.cotton, t.corn, t.soybean, t.sorghum, t.winterWheat, t.custom]);
     expect(get(".entered-check").textContent).toContain(t.useEnteredDate);

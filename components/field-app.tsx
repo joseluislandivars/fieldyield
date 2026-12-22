@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { PlaceSearch } from "@/components/place-search";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
-import { isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
+import { daysBetween, isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { formatCoordinates, ringAcres, ringCenter, UserError, type LngLat } from "@/lib/geo";
 import { predictionReliability } from "@/lib/reliability";
@@ -414,7 +414,7 @@ export function FieldApp() {
             />
           </label>
           <label className="field">
-            {t.asOf}
+            <span className="planting-head">{t.asOf}</span>
             <input
               type="date"
               value={asOfDate}
@@ -480,8 +480,8 @@ export function FieldApp() {
             const placeholder = preset ? yieldNumber(preset.lbsPerAcre, unit, t.locale, true) : "";
             const entry = yields[year];
             return (
-              <label className="field" key={year} data-source={entry?.lbsPerAcre != null ? t.typedSource : !preset ? t.requiredSource
-                : "NASS"}>
+              <label className="field" key={year} data-source={entry?.lbsPerAcre != null ? "" : !preset ? t.requiredSource
+                : yieldDefault === "texas_nass" ? "NASS" : ""}>
                 {year}
                 <input
                   inputMode="decimal"
@@ -581,7 +581,7 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
       <p className="help">{fitSummary(estimate.yieldComparison, unit, t)}</p>
       {estimate.slopeNote ? <p className="help">{t.slope.replace("{index}", indexLabel)}</p> : null}
       {estimate.equation ? <p className="help">{equationText(estimate.equation, indexLabel, unit, t)}</p> : null}
-      <CurveChart sample={payload.dataSource === "sample"} estimate={estimate} t={t} unit={unit} seasonDays={payload.seasonDays} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
+      <CurveChart sample={payload.dataSource === "sample"} estimate={estimate} t={t} unit={unit} seasonDays={payload.seasonDays} observedThroughDay={observedThroughDay(payload.seasonSpans, payload.seasonDays)} targetYear={ndviTargetYear(estimate.curves, payload.plantingDate)} indexLabel={indexLabel} vegetationIndex={index} />
       <SeasonTable t={t} unit={unit} curves={estimate.curves} spans={payload.seasonSpans} estimate={estimate} indexLabel={indexLabel} />
       <h2>{indexLabel} · {t.comparison}</h2>
       <div className="table-scroll">
@@ -713,9 +713,17 @@ function YieldComparison({ comparison, unit, t }: { unit: YieldUnit; t: Labels; 
   );
 }
 
+function observedThroughDay(spans: { kind: string; start: string; end: string }[], seasonDays: number): number | null {
+  const current = spans.find((span) => span.kind === "current");
+  if (!current) return null;
+  const day = daysBetween(current.start, current.end);
+  return day < seasonDays ? day : null;
+}
+
 function CurveChart({
   t, unit, estimate, sample,
   seasonDays,
+  observedThroughDay,
   targetYear,
   indexLabel,
   vegetationIndex,
@@ -725,13 +733,14 @@ function CurveChart({
   estimate: Estimate;
   sample: boolean;
   seasonDays: number;
+  observedThroughDay: number | null;
   targetYear: number;
   indexLabel: string;
   vegetationIndex: VegetationIndex;
 }) {
   const chart = useMemo(() => buildNdviChart(estimate.curves, seasonDays, indexLabel, {
     t, unit, estimate, sample,
-  }), [estimate, seasonDays, indexLabel, t, unit, sample]);
+  }, observedThroughDay), [estimate, seasonDays, indexLabel, t, unit, sample, observedThroughDay]);
   const button = ndviDownloadButton(t);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const { width, height, left, top, plotRight, plotBottom, lineWidth, yTicks, xTicks, series, meanPoints, yLabel, xLabel } = chart;
@@ -773,7 +782,10 @@ function CurveChart({
           <text x={yLabel.x} y={yLabel.y} textAnchor="middle" fontSize="11" fill="#6e6e73" transform={`rotate(-90 ${yLabel.x} ${yLabel.y})`}>{yLabel.text}</text>
           <text x={xLabel.x} y={xLabel.y} textAnchor="middle" fontSize="11" fill="#6e6e73">{xLabel.text}</text>
           {series.map((item) => (
-            <polyline key={item.year} fill="none" stroke={item.color} strokeWidth={lineWidth} strokeLinejoin="round" strokeLinecap="round" points={item.points}><title>{item.label}</title></polyline>
+            <g key={item.year}>
+              {item.points ? <polyline fill="none" stroke={item.color} strokeWidth={lineWidth} strokeLinejoin="round" strokeLinecap="round" points={item.points}><title>{item.label}</title></polyline> : null}
+              {item.projectedPoints ? <polyline fill="none" stroke="#7eb6f0" strokeWidth={lineWidth} strokeDasharray="2 3" strokeLinejoin="round" strokeLinecap="round" points={item.projectedPoints}><title>{item.label}</title></polyline> : null}
+            </g>
           ))}
           {meanPoints ? (
             <polyline fill="none" stroke="#1d1d1f" strokeWidth={lineWidth} strokeDasharray="6 4" strokeLinejoin="round" strokeLinecap="round" points={meanPoints}><title>{t.legend}</title></polyline>
