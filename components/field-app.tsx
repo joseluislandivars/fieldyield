@@ -91,6 +91,7 @@ export function FieldApp() {
   const [drawing, setDrawing] = useState(false);
   const [ring, setFieldRing] = useState<LngLat[] | null>(null);
   const [plantingDate, setPlantingDate] = useState("");
+  const [asOfDate, setAsOfDate] = useState("");
   const [useEnteredDate, setUseEnteredDate] = useState(false);
   const [crop, setCrop] = useState<CropChoice>("cotton");
   const [customLag, setCustomLag] = useState("40");
@@ -108,7 +109,6 @@ export function FieldApp() {
   }
 
   const [vegetationIndex, setVegetationIndex] = useState<VegetationIndex>(DEFAULT_VEGETATION_INDEX);
-  const [activity, setActivity] = useState<{ year: number; phase: string; provider: string } | null>(null);
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -146,7 +146,7 @@ export function FieldApp() {
   const canEstimate = years.length >= 2 && !invalidYield && !missing;
   const request = JSON.stringify({
     polygon: { type: "Polygon", coordinates: [ring] },
-    plantingDate, useEnteredPlantingDate: useEnteredDate, crop, plantingLagDays: crop === "custom" ? Number(customLag) : CROP_LAGS[crop], seasonDays: Number(seasonDays), cloudPercent, includedYears,
+    plantingDate, asOfDate, useEnteredPlantingDate: useEnteredDate, crop, plantingLagDays: crop === "custom" ? Number(customLag) : CROP_LAGS[crop], seasonDays: Number(seasonDays), cloudPercent, includedYears,
     yieldDefault, vegetationIndex, yields: history,
   });
   const result = !invalidYield && completed?.request === request ? completed.payload : null;
@@ -187,7 +187,6 @@ export function FieldApp() {
     }
     setBusy(true);
     setProgress(0);
-    setActivity(null);
     setCompleted(null);
     try {
       const response = await fetch("/api/yield", {
@@ -224,12 +223,9 @@ export function FieldApp() {
         for (const line of lines) {
           const trimmed = line.startsWith("data:") ? line.slice(5).trim() : line.trim();
           if (!trimmed) continue;
-          const event = JSON.parse(trimmed) as { type?: string; percent?: number; year?: number; provider?: string; phase?: string; error?: string } & YieldPayload;
+          const event = JSON.parse(trimmed) as { type?: string; percent?: number; error?: string } & YieldPayload;
           if (event.type === "progress" && typeof event.percent === "number") {
             setProgress(event.percent);
-            if (event.year && event.provider && event.phase) {
-              setActivity({ year: event.year, provider: event.provider, phase: event.phase });
-            }
           }
           if (event.type === "error") {
             setError(event.error ?? "The estimate did not finish.");
@@ -401,21 +397,31 @@ export function FieldApp() {
             <input inputMode="numeric" min={CUSTOM_LAG_MIN} max={CUSTOM_LAG_MAX} value={customLag} onChange={(event) => setCustomLag(event.target.value)} />
           </label>
         ) : null}
-        <label className="field">
-          <span className="planting-head">
-            {t.planting}
-            <span className="entered-check">
-              <input type="checkbox" checked={useEnteredDate} onChange={(event) => setUseEnteredDate(event.target.checked)} />
-              {t.useEnteredDate}
-              <InfoTip id="entered-date-help" label={t.info} text={t.enteredHelp} align="end" />
+        <div className="date-pair">
+          <label className="field">
+            <span className="planting-head">
+              {t.planting}
+              <span className="entered-check">
+                <input type="checkbox" checked={useEnteredDate} onChange={(event) => setUseEnteredDate(event.target.checked)} />
+                {t.useEnteredDate}
+                <InfoTip id="entered-date-help" label={t.info} text={t.enteredHelp} align="end" />
+              </span>
             </span>
-          </span>
-          <input
-            type="date"
-            value={plantingDate}
-            onChange={(event) => setPlantingDate(event.target.value)}
-          />
-        </label>
+            <input
+              type="date"
+              value={plantingDate}
+              onChange={(event) => setPlantingDate(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            {t.asOf}
+            <input
+              type="date"
+              value={asOfDate}
+              onChange={(event) => setAsOfDate(event.target.value)}
+            />
+          </label>
+        </div>
         {useEnteredDate && isIsoDate(plantingDate) ? (
           <p className="help">{t.usingEntered} · {new Date(plantingDate).toLocaleDateString(t.locale, { dateStyle: "medium", timeZone: "UTC" })}. {t.earlierSatellite}</p>
         ) : result ? <TargetPlantingNote t={t} payload={result} /> : null}
@@ -502,10 +508,6 @@ export function FieldApp() {
         >
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
-        {busy && <div role="status" className="satellite-status">
-          {activity && <span className="task-progress">{activity.phase === "planting" ? t.plantingStage : t.seasonStage} · {activity.year} · {activity.provider}</span>}
-          <progress max={100} value={progress} aria-label={t.reading} />
-        </div>}
         {!canEstimate ? <p className="season-guard">{invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
