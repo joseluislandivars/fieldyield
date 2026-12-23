@@ -105,11 +105,14 @@ export function dateFromDayOfYear(year: number, doy: number): string | null {
 }
 
 /** Search from 30 days before the entered month and day through the lag-aware trailing window. Calendar dates wrap across years. */
-export function plantingSearchWindow(year: number, enteredDate: string, plantingLagDays: number = PLANTING_LAG_DAYS): { start: string; end: string } | null {
+export function plantingSearchWindow(year: number, enteredDate: string, plantingLagDays: number = PLANTING_LAG_DAYS, through?: string): { start: string; end: string } | null {
   if (!isIsoDate(enteredDate) || !Number.isInteger(year) || !Number.isFinite(plantingLagDays)) return null;
   const anchor = sameMonthDay(enteredDate, year);
   if (!isIsoDate(anchor)) return null;
-  return { start: addDays(anchor, -SEARCH_DAYS_BEFORE), end: addDays(anchor, searchDaysAfter(plantingLagDays)) };
+  const start = addDays(anchor, -SEARCH_DAYS_BEFORE);
+  const end = addDays(anchor, searchDaysAfter(plantingLagDays));
+  if (through && through < start) return null;
+  return { start, end: through && through < end ? through : end };
 }
 
 export function dateInPlantingWindow(year: number, enteredDate: string, date: string, plantingLagDays: number = PLANTING_LAG_DAYS): boolean {

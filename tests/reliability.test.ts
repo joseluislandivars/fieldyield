@@ -60,3 +60,13 @@ it("projects a 150-day 2026 season from six usable dates through day 75", () => 
   expect(estimate.curves[0].grid.at(-1)?.day).toBe(150);
   expect(predictionReliability(estimate)).toMatchObject({ level: "limited", lastDay: 75, dates: 6 });
 });
+
+it("limits even a strong estimate until two clear dates follow peak canopy", () => {
+  const estimate = fixture();
+  for (const postPeakDates of [0, 1, 2]) {
+    estimate.curves[0].postPeakDates = postPeakDates;
+    expect(predictionReliability(estimate)).toMatchObject({
+      level: postPeakDates < 2 ? "limited" : "strong", insufficientPostPeak: postPeakDates < 2, postPeakDates,
+    });
+  }
+});

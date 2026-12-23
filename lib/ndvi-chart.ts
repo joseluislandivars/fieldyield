@@ -53,10 +53,10 @@ export function ndviDownloadButton(t = messages.EN): { type: "button"; label: st
   return { type: "button", label: t.download, className: "chart-download" };
 }
 
-export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX, t = messages.EN, sample = false): string {
+export function ndviPngFilename(targetYear: number, index: VegetationIndex = DEFAULT_VEGETATION_INDEX, t = messages.EN, sample = false, model?: Estimate["model"]): string {
   const slug = index === "canopeo" ? t.canopy.toLowerCase().replaceAll(" ", "-") : vegetationPngSlug(index);
   const suffix = sample ? "-" + t.sampleLabel.toLowerCase().replaceAll(" ", "-") : "";
-  return `fieldyield-${slug}-${targetYear}${suffix}.png`;
+  return `fieldyield-${slug}-${targetYear}${suffix}${model === "4P" ? "-4p" : ""}.png`;
 }
 
 export function ndviTargetYear(curves: { year: number; kind: string }[], plantingDate: string): number {
@@ -72,7 +72,7 @@ export function ndviPngPixelSize(chart: Pick<NdviChart, "exportWidth" | "exportH
 }
 
 export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title?: string,
-  display?: { sample?: boolean; t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields"> },
+  display?: { sample?: boolean; t: Labels; unit: YieldUnit; estimate: Pick<Estimate, "predictedLbsPerAcre" | "harvestedYields" | "model"> },
   observedThroughDay: number | null = null,
 ): NdviChart {
   const t = display?.t ?? messages.EN;
@@ -132,7 +132,7 @@ export function buildNdviChart(curves: SeasonCurve[], seasonDays: number, title?
     lineWidth: NDVI_LINE_WIDTH,
     yTicks,
     xTicks,
-    title,
+    title: display?.estimate.model === "4P" ? title + " · 4P " + t.experimental : title,
     prediction,
     sampleLabel: display?.sample ? t.sampleLabel : "",
     meanLabel: t.legend,

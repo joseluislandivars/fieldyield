@@ -436,3 +436,39 @@ it("flags a streamed estimate if inputs changed before the response arrived", as
   fill(historyInputs()[0], "");
   expect(get(".reliability")).toBeTruthy();
 });
+
+it("shows a single automatic estimate with a separate county reference, evidence and PNG", async () => {
+  const payload = fieldPayload();
+  const experimental = payload.estimate;
+  experimental.model = "4P";
+  experimental.predictedLbsPerAcre = 876;
+  experimental.curves[0].postPeakDates = 1;
+  const fetchMock = vi.fn(async () => Response.json(payload));
+  vi.stubGlobal("fetch", fetchMock);
+  click("#draw");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(get(".county-benchmark").textContent).toContain("Nueces, TX");
+  expect(historyInputs().every(input => input.value === "")).toBe(true);
+  expect(document.querySelector<HTMLButtonElement>(".primary")!.disabled).toBe(true);
+  historyInputs().forEach(input => fill(input, "750"));
+  await act(async () => get(".primary").click());
+  expect(document.querySelector(".forecast-options")).toBeNull();
+  expect(get(".county-benchmark").title).toContain("2023 · 567");
+  expect(get(".county-benchmark").title).not.toContain("2025 ·");
+  for (const [i, lang] of LANGUAGES.entries()) {
+    click(`.languages button:nth-child(${i + 1})`);
+    const unit = YIELD_UNITS[i];
+    select(unit);
+    const t = messages[lang];
+    expect(get(".county-benchmark").textContent).toContain(formatYield((567 + 1027 + 930) / 3, unit, t.locale));
+    expect(get(".stat-value").textContent).toContain(formatYield(876, unit, t.locale));
+    expect(get(".stat-label").textContent).toContain(t.experimental);
+    expect(get(".stat .season-guard").textContent).toBe(t.peakWarning);
+    click(".chart-download");
+    const [svg, name] = vi.mocked(downloadNdviPng).mock.lastCall!;
+    expect(svg).toContain("4P " + t.experimental);
+    expect(name).toMatch(/-4p\.png$/);
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
