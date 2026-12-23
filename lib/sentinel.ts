@@ -7,6 +7,7 @@ import { pointInRing, UserError, type LngLat } from "@/lib/geo";
 import { fieldFitsHlsPixel, hlsConfigured, hlsPlantingSamples, hlsSeasonSamples, mergePreferSentinel, plantingNeedsHls, seasonNeedsHls } from "@/lib/hls";
 import { EARTH_SEARCH_SEARCH, isCogHref } from "@/lib/hosts";
 import {
+  detectPlanting,
   detectPlantingDate,
   FIELD_BUFFER_METERS,
   insetPolygon,
@@ -370,7 +371,9 @@ export async function resolvePlantingDates(
       return [year, entered] as const;
     }
     try {
-      return [year, await detectYear(year, entered, ring, buffer, cache, onProgress, plantingLagDays, year === targetYear ? through : undefined)] as const;
+      const date = await detectYear(year, entered, ring, buffer, cache, onProgress, plantingLagDays,
+        useEnteredDate && year !== targetYear, year === targetYear ? through : undefined);
+      return [year, date] as const;
     } catch (error) {
       if (error instanceof UserError) throw error;
       return [year, null] as const;
@@ -378,7 +381,9 @@ export async function resolvePlantingDates(
   });
   for (const [year, date] of found) detected.set(year, date);
   const plantings = plantingsFromDetections(years, entered, detected, plantingLagDays);
-  return useEnteredDate && entered ? withEnteredTargetDate(plantings, entered) : plantings;
+  if (!useEnteredDate || !entered) return plantings;
+  // Never substitute the target month and day for a missing historical estimate.
+  return withEnteredTargetDate(plantings, entered).filter(row => row.source !== "fallback");
 }
 
 async function detectYear(
@@ -389,6 +394,7 @@ async function detectYear(
   cache: SceneCache,
   onProgress: SeasonProgress | undefined,
   plantingLagDays: number,
+  satelliteOnly: boolean,
   through?: string,
 ): Promise<string | null> {
   let searched = false;
@@ -414,7 +420,10 @@ async function detectYear(
     samples = await fillPlantingGapsWithHls(year, enteredDate, ring, buffer, samples, plantingLagDays, through);
     // An as-of run cannot use a future green-up to infer target planting.
     if (through) samples = samples.filter(sample => sample.date <= through);
-    const date = detectPlantingDate(year, samples, enteredDate, plantingLagDays);
+    // For prior years the entered date only locates the search window.
+    const date = satelliteOnly
+      ? detectPlanting(year, samples, enteredDate, plantingLagDays)?.date ?? null
+      : detectPlantingDate(year, samples, enteredDate, plantingLagDays);
     estimated = true;
     onProgress?.({ year, stage: "planting-estimate" });
     return date;
