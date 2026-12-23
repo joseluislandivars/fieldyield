@@ -44,7 +44,7 @@ In the NDVI example, the curve peaks near 0.83, but its **seasonal average is 0.
 
 The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
 
-**Planting uncertainty.** When the satellite dates used to detect planting are more than seven days apart, FieldYield gives the entered date more weight as the gap grows. Independent field records are still needed to assess planting-date and yield accuracy.
+**Planting uncertainty.** FieldYield first searches from 30 days before the entered month and day through 85 days after it for the preset crops. If MSAVI2 finds no planting date for a season, FieldYield retries that season once from 60 days before through 120 days after, respecting the forecast cutoff. If both searches fail, the existing fallback uses the entered month and day. When the satellite dates used to detect planting are more than seven days apart, FieldYield gives the entered date more weight as the gap grows. Independent field records are still needed to assess planting-date and yield accuracy.
 
 ## Display and export
 

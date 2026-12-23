@@ -8,6 +8,8 @@ export const FIELD_BUFFER_METERS = 18;
 export const MIN_VALID_FRACTION = 0.7;
 export const SEARCH_DAYS_BEFORE = 30;
 export const SEARCH_DAYS_AFTER = 85;
+const RETRY_DAYS_BEFORE = 60;
+const RETRY_DAYS_AFTER = 120;
 
 export const CROP_LAGS = {
   cotton: 40,
@@ -72,9 +74,9 @@ export type SceneCache = Map<string, Promise<SceneStats | null>>;
 type Point = { x: number; y: number };
 
 /** A detection is kept when it falls in that cycle's anchored window, including across Dec 31. */
-export function plantingForYear(year: number, enteredDate: string, detected: string | null, plantingLagDays: number = PLANTING_LAG_DAYS): YearPlanting {
+export function plantingForYear(year: number, enteredDate: string, detected: string | null, plantingLagDays: number = PLANTING_LAG_DAYS, expanded = false): YearPlanting {
   const enteredYear = Number(enteredDate.slice(0, 4));
-  if (detected && dateInPlantingCycle(year, enteredDate, detected, plantingLagDays)) {
+  if (detected && dateInPlantingCycle(year, enteredDate, detected, plantingLagDays, expanded)) {
     return { year, date: detected, source: "estimated" };
   }
   if (year === enteredYear && isIsoDate(enteredDate)) return { year, date: enteredDate, source: "entered" };
@@ -87,9 +89,10 @@ export function plantingsFromDetections(
   enteredDate: string,
   detected: ReadonlyMap<number, string | null>,
   plantingLagDays: number = PLANTING_LAG_DAYS,
+  expandedYears?: ReadonlySet<number>,
 ): YearPlanting[] {
   if (!isIsoDate(enteredDate)) return [];
-  return years.map((year) => plantingForYear(year, enteredDate, detected.get(year) ?? null, plantingLagDays));
+  return years.map((year) => plantingForYear(year, enteredDate, detected.get(year) ?? null, plantingLagDays, expandedYears?.has(year)));
 }
 
 export function dayOfYear(iso: string): number | null {
@@ -105,12 +108,12 @@ export function dateFromDayOfYear(year: number, doy: number): string | null {
 }
 
 /** Search from 30 days before the entered month and day through the lag-aware trailing window. Calendar dates wrap across years. */
-export function plantingSearchWindow(year: number, enteredDate: string, plantingLagDays: number = PLANTING_LAG_DAYS, through?: string): { start: string; end: string } | null {
+export function plantingSearchWindow(year: number, enteredDate: string, plantingLagDays: number = PLANTING_LAG_DAYS, through?: string, expanded = false): { start: string; end: string } | null {
   if (!isIsoDate(enteredDate) || !Number.isInteger(year) || !Number.isFinite(plantingLagDays)) return null;
   const anchor = sameMonthDay(enteredDate, year);
   if (!isIsoDate(anchor)) return null;
-  const start = addDays(anchor, -SEARCH_DAYS_BEFORE);
-  const end = addDays(anchor, searchDaysAfter(plantingLagDays));
+  const start = addDays(anchor, -(expanded ? RETRY_DAYS_BEFORE : SEARCH_DAYS_BEFORE));
+  const end = addDays(anchor, expanded ? RETRY_DAYS_AFTER : searchDaysAfter(plantingLagDays));
   if (through && through < start) return null;
   return { start, end: through && through < end ? through : end };
 }
@@ -121,8 +124,8 @@ export function dateInPlantingWindow(year: number, enteredDate: string, date: st
 }
 
 /** Planting can sit before the search window by the crop lag, and can cross into the next calendar year. */
-export function dateInPlantingCycle(year: number, enteredDate: string, date: string, plantingLagDays: number = PLANTING_LAG_DAYS): boolean {
-  const window = plantingSearchWindow(year, enteredDate, plantingLagDays);
+export function dateInPlantingCycle(year: number, enteredDate: string, date: string, plantingLagDays: number = PLANTING_LAG_DAYS, expanded = false): boolean {
+  const window = plantingSearchWindow(year, enteredDate, plantingLagDays, undefined, expanded);
   if (!window || !isIsoDate(date) || !Number.isFinite(plantingLagDays)) return false;
   const start = addDays(window.start, -Math.round(plantingLagDays));
   return date >= start && date <= window.end;
@@ -145,8 +148,9 @@ export function detectPlantingDate(
   samples: MsaviSample[],
   enteredDate: string,
   plantingLagDays: number = PLANTING_LAG_DAYS,
+  window = plantingSearchWindow(year, enteredDate, plantingLagDays),
 ): string | null {
-  const detection = detectPlanting(year, samples, enteredDate, plantingLagDays);
+  const detection = detectPlanting(year, samples, enteredDate, plantingLagDays, window);
   if (!detection) return null;
   return blendPlantingDate(detection.date, detection.gapDays, enteredDate);
 }
@@ -161,8 +165,8 @@ export function detectPlanting(
   samples: MsaviSample[],
   enteredDate: string,
   plantingLagDays: number = PLANTING_LAG_DAYS,
+  window = plantingSearchWindow(year, enteredDate, plantingLagDays),
 ): PlantingDetection | null {
-  const window = plantingSearchWindow(year, enteredDate, plantingLagDays);
   if (!window || !Number.isFinite(plantingLagDays)) return null;
   const points = samples
     .filter((sample) => isIsoDate(sample.date) && sample.date >= window.start && sample.date <= window.end && Number.isFinite(sample.msavi2))

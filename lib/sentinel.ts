@@ -362,6 +362,7 @@ export async function resolvePlantingDates(
   const targetYear = entered ? Number(entered.slice(0, 4)) : null;
   const buffer = insetPolygon(ring, FIELD_BUFFER_METERS) ?? ring;
   const detected = new Map<number, string | null>();
+  const expandedYears = new Set<number>();
   const found = await pool(years, PLANTING_YEAR_CONCURRENCY, async (year) => {
     satelliteSignal()?.throwIfAborted();
     if (useEnteredDate && entered && year === targetYear) {
@@ -370,14 +371,20 @@ export async function resolvePlantingDates(
       return [year, entered] as const;
     }
     try {
-      return [year, await detectYear(year, entered, ring, buffer, cache, onProgress, plantingLagDays, year === targetYear ? through : undefined)] as const;
+      const throughDate = year === targetYear ? through : undefined;
+      const search = (expanded: boolean) => detectYear(year, entered, ring, buffer, cache,
+        expanded ? undefined : onProgress, plantingLagDays, throughDate, expanded);
+      const date = await search(false);
+      if (date != null) return [year, date] as const;
+      expandedYears.add(year);
+      return [year, await search(true)] as const;
     } catch (error) {
       if (error instanceof UserError) throw error;
       return [year, null] as const;
     }
   });
   for (const [year, date] of found) detected.set(year, date);
-  const plantings = plantingsFromDetections(years, entered, detected, plantingLagDays);
+  const plantings = plantingsFromDetections(years, entered, detected, plantingLagDays, expandedYears);
   return useEnteredDate && entered ? withEnteredTargetDate(plantings, entered) : plantings;
 }
 
@@ -389,16 +396,19 @@ async function detectYear(
   cache: SceneCache,
   onProgress: SeasonProgress | undefined,
   plantingLagDays: number,
-  through?: string,
+  through: string | undefined,
+  expanded: boolean,
 ): Promise<string | null> {
   let searched = false;
   let estimated = false;
   try {
+    const window = plantingSearchWindow(year, enteredDate, plantingLagDays, through, expanded);
+    if (!window) return null;
     const read = (useCdse: boolean) => providerRead(
       { year, phase: "planting", provider: useCdse ? "Copernicus" : "Earth Search" },
       useCdse ? 32_000 : 28_000,
       async () => {
-        const { scenes, searchFailed } = await searchPlantingScenes(year, enteredDate, ring, useCdse, plantingLagDays, through);
+        const { scenes, searchFailed } = await searchPlantingScenes(window, ring, useCdse);
         const samples = searchFailed ? [] : await readPlantingSamples(scenes, ring, buffer, cache);
         return { samples, sceneCount: scenes.length, searchFailed };
       },
@@ -411,10 +421,10 @@ async function detectYear(
     }
     searched = true;
     onProgress?.({ year, stage: "planting-search" });
-    samples = await fillPlantingGapsWithHls(year, enteredDate, ring, buffer, samples, plantingLagDays, through);
+    samples = await fillPlantingGapsWithHls(year, window, ring, buffer, samples);
     // An as-of run cannot use a future green-up to infer target planting.
     if (through) samples = samples.filter(sample => sample.date <= through);
-    const date = detectPlantingDate(year, samples, enteredDate, plantingLagDays);
+    const date = detectPlantingDate(year, samples, enteredDate, plantingLagDays, window);
     estimated = true;
     onProgress?.({ year, stage: "planting-estimate" });
     return date;
@@ -427,16 +437,13 @@ async function detectYear(
 /** Add clear 30 m HLSL30 dates only when Sentinel-2 left a long gap or too few clear dates. Sentinel-2 wins on shared dates. */
 async function fillPlantingGapsWithHls(
   year: number,
-  enteredDate: string,
+  window: { start: string; end: string },
   ring: LngLat[],
   buffer: LngLat[],
   samples: MsaviSample[],
-  plantingLagDays: number,
-  through?: string,
 ): Promise<MsaviSample[]> {
   if (!hlsConfigured() || !fieldFitsHlsPixel(ring)) return samples;
-  const window = plantingSearchWindow(year, enteredDate, plantingLagDays, through);
-  if (!window || !plantingNeedsHls(samples.map((sample) => sample.date), window)) return samples;
+  if (!plantingNeedsHls(samples.map((sample) => sample.date), window)) return samples;
   try {
     const hls = await providerRead({ year, phase: "planting", provider: "NASA HLS" }, 30_000,
       () => hlsPlantingSamples(window, ring, buffer, samples.map(sample => sample.date)), []);
@@ -467,9 +474,7 @@ async function readPlantingSamples(
   return reads.filter((row): row is MsaviSample => row != null);
 }
 
-async function searchPlantingScenes(year: number, enteredDate: string, ring: LngLat[], useCdse: boolean, plantingLagDays: number, through?: string): Promise<{ scenes: PlantingScene[]; searchFailed: boolean }> {
-  const span = plantingSearchWindow(year, enteredDate, plantingLagDays, through);
-  if (!span) return { scenes: [], searchFailed: false };
+async function searchPlantingScenes(span: { start: string; end: string }, ring: LngLat[], useCdse: boolean): Promise<{ scenes: PlantingScene[]; searchFailed: boolean }> {
   try {
     if (useCdse) {
       const scenes = await searchCdsePlantingScenes(span, ring, PLANTING_CLOUD_CAP);
