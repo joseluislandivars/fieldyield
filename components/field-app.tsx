@@ -48,7 +48,6 @@ type YieldPayload = {
   fetchNotes: string[];
   seasonSpans: { year: number; kind: "current" | "prior"; start: string; end: string }[];
   estimate: Estimate;
-  experimental?: Estimate | null;
   vegetationIndex?: VegetationIndex;
 };
 
@@ -515,7 +514,7 @@ export function FieldApp() {
         {!canEstimate ? <p className="season-guard">{invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
-        {result ? <Results key={request} lang={lang} unit={unit} payload={result} /> : (
+        {result ? <Results lang={lang} unit={unit} payload={result} /> : (
           <div className="stat">
             <div className="stat-label">{t.predicted}</div>
             <div className="stat-value">— <span className="stat-unit">{unit}</span></div>
@@ -535,7 +534,7 @@ function Reliability({ estimate, t }: { estimate: Estimate; t: Labels }) {
   if (!info) return null;
   return (
     <>
-      {info.insufficientPostPeak && <p role="status" className="peak-warning">{t.peakWarning}</p>}
+      {info.insufficientPostPeak && <p role="status" className="season-guard">{t.peakWarning}</p>}
       <details className="reliability">
         <summary>{t.reliability} <strong className={info.level}>{t[info.level]}</strong></summary>
         <div className="help">
@@ -558,8 +557,7 @@ function Reliability({ estimate, t }: { estimate: Estimate; t: Labels }) {
 
 function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Language; unit: YieldUnit }) {
   const t = messages[lang];
-  const [useExperimental, setUseExperimental] = useState(false);
-  const estimate = useExperimental && payload.experimental ? payload.experimental : payload.estimate;
+  const estimate = payload.estimate;
   const percent = estimate.percent;
   const through = estimate.percentThroughDay;
   const target = estimate.curves.find(curve => curve.kind === "current");
@@ -569,21 +567,8 @@ function Results({ payload, lang, unit }: { payload: YieldPayload; lang: Languag
   return (
     <div>
       {payload.dataSource === "sample" ? <p className="banner">{t.sample}</p> : null}
-      {payload.experimental && (
-        <>
-          <div className="forecast-options" role="group" aria-label={t.curveModel}>
-            {[payload.estimate, payload.experimental].map((forecast, i) => (
-              <button key={i} type="button" aria-pressed={useExperimental === (i === 1)} onClick={() => setUseExperimental(i === 1)}>
-                <span>{i === 0 ? "3P · " + t.standardModel : "4P · " + t.experimental}</span>
-                <strong>{forecast.predictedLbsPerAcre == null ? t.unavailable : formatYield(forecast.predictedLbsPerAcre, unit, t.locale)}</strong>
-              </button>
-            ))}
-          </div>
-          <p className="help">{t.modelNote}</p>
-        </>
-      )}
       <div className="stat">
-        <div className="stat-label">{t.predicted}{estimate.model && " · " + estimate.model}</div>
+        <div className="stat-label">{t.predicted}{estimate.model === "4P" && " · " + t.experimental}</div>
         <div className="stat-value">
           {estimate.predictedLbsPerAcre == null ? t.unavailable : formatYield(estimate.predictedLbsPerAcre, unit, t.locale)}
         </div>

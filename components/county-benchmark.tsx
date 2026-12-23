@@ -16,25 +16,18 @@ export function CountyBenchmark({ ring, years, targetYear, t, unit }: {
     return () => { active = false; };
   }, []);
   const county = useMemo(() => counties && countyAtField(ring, counties), [counties, ring]);
-  if (!counties) return null;
-  if (!county) return <p className="help">{t.countyNass} · {t.unavailable}</p>;
+  if (!county) return null;
   const { rows, count, average } = countyHistory(county, years, targetYear);
+  const values = rows.map(({ year, value }) =>
+    year + " · " + (value == null ? t.unavailable : formatYield(value, unit, t.locale)));
   return (
-    <details className="county-benchmark">
-      <summary>
-        {t.countyNass} · {county.name}, {county.state}
-        <strong>{average == null ? t.unavailable : formatYield(average, unit, t.locale)}</strong>
-      </summary>
-      <p>{t.countyNote}</p>
-      <p>{t.seasonsUsed} · {count} / {rows.length}</p>
-      <dl>
-        {rows.map(({ year, value }) => (
-          <div key={year}><dt>{year}</dt><dd>{value == null ? t.unavailable : formatYield(value, unit, t.locale)}</dd></div>
-        ))}
-      </dl>
+    <p className="help county-benchmark" title={[t.countyNote, ...values].join("\n")}>
       <a href="https://quickstats.nass.usda.gov/data/spreadsheet/40D488EE-84D9-32AD-913B-DE3B3ED4BAC5.csv" target="_blank" rel="noopener noreferrer">
-        USDA NASS Quick Stats · 2018–2025 (CSV)
+        {t.countyNass}
       </a>
-    </details>
+      {" · "}{county.name}, {county.state}{" · "}
+      {average == null ? t.unavailable : formatYield(average, unit, t.locale)}
+      {count < rows.length && ` (${count}/${rows.length})`}
+    </p>
   );
 }

@@ -331,20 +331,24 @@ export function fitYieldLinear(
   return { a: 0, b, c, kind: "linear" };
 }
 
-/** Keep the established estimate as the API default. Fit a separate line and
- * all historical seasons again for the experimental in-season comparison. */
-export function forecastEstimates(input: EstimateInput) {
-  const inSeason = input.todayDaysAfterPlanting >= 0 && input.todayDaysAfterPlanting < input.seasonDays;
+/** Choose a single model from season stage and evidence of canopy decline.
+ * The target cutoff also applies to the planting search in the API route. */
+export function forecastEstimate(input: EstimateInput): Estimate {
+  const elapsed = input.todayDaysAfterPlanting;
   const seasons = input.seasons.map(season => season.kind === "prior" ? season : {
-    ...season, observations: season.observations.filter(o => o.day <= input.todayDaysAfterPlanting),
+    ...season, observations: season.observations.filter(o => o.day <= elapsed),
   });
   const capped = { ...input, seasons };
-  const estimate = estimateFromObservations(capped);
-  const experimental = inSeason && (input.crop ?? "cotton") === "cotton" &&
-    (input.vegetationIndex ?? DEFAULT_VEGETATION_INDEX) === "canopeo" &&
-    estimate.curves.some(curve => curve.kind === "current" && curve.ok && curve.peakDay != null)
-    ? fitEstimate(capped, "4P") : null;
-  return { estimate, experimental };
+  if (elapsed >= 0 && elapsed < input.seasonDays && (input.crop ?? "cotton") === "cotton" &&
+      (input.vegetationIndex ?? DEFAULT_VEGETATION_INDEX) === "canopeo") {
+    // Refit all calibration seasons with the same canopy model as the target.
+    const split = fitEstimate(capped, "4P");
+    const target = split.curves.find(curve => curve.kind === "current");
+    // With no point on the declining limb, any decline width gives the same
+    // residual. Use a shared log-width instead of the optimizer's starting value.
+    if ((target?.postPeakDates ?? 0) > 0 && split.predictedLbsPerAcre != null) return split;
+  }
+  return estimateFromObservations(capped);
 }
 
 export function estimateFromObservations(input: EstimateInput): Estimate {

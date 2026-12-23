@@ -6,7 +6,7 @@ import { asFieldRing, ringAcres, UserError } from "@/lib/geo";
 import type { SceneCache } from "@/lib/planting";
 import { bounded, type Activity } from "@/lib/satellite-budget";
 import { fetchSeasonObservations, resolvePlantingDates, type SeasonProgress } from "@/lib/sentinel";
-import { forecastEstimates, defaultHarvestedYield, hasYieldDefault, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
+import { forecastEstimate, defaultHarvestedYield, hasYieldDefault, readYieldAccept, type SeasonInput, type YieldDefaultSet } from "@/lib/yield";
 import { readPlantingLag } from "@/lib/planting";
 import { parseVegetationIndex, type VegetationIndex } from "@/lib/vegetation";
 
@@ -125,7 +125,7 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     kind: season.window.kind,
     observations: season.observations,
   }));
-  const { estimate, experimental } = forecastEstimates({
+  const estimate = forecastEstimate({
     seasonDays: input.seasonDays,
     seasons,
     harvestedYieldsLbsPerAcre: input.yields,
@@ -146,7 +146,6 @@ async function runYield(input: YieldRequest, onProgress?: SeasonProgress) {
     fetchNotes: fetched.flatMap((season) => (season.note ? [`${season.window.year}: ${season.note}`] : [])),
     seasonSpans: windows.map((window) => ({ year: window.year, kind: window.kind, start: window.start, end: window.end })),
     estimate,
-    experimental,
   };
 }
 

@@ -39,9 +39,11 @@ In the NDVI example, the curve peaks near 0.83, but its **seasonal average is 0.
 
 **Midseason forecasts** project the curve beyond the latest usable image. The index comparison with earlier seasons uses only five-day intervals through that image. To avoid dividing by near-zero values, FieldYield skips percentage comparisons when the historical mean is below 5% of its seasonal peak or below 0.001. These dates still count toward the yield model.
 
-**Experimental 4P** is available alongside standard 3P for cotton Canopy Cover before the end of the selected season, including historical as-of runs. The [modified log-normal curve](lib/split-log-normal.ts) fits separate widths before and after peak canopy. The standard curve shares one width in log time, which still allows asymmetry in calendar days. Each model refits the historical seasons and its own yield equation. Switch models to update the chart, export and reliability details. Final estimates use 3P only.
+**Automatic forecasts.** FieldYield returns one estimate. For cotton Canopy Cover before season end, it uses the experimental [four-parameter log-normal curve](lib/split-log-normal.ts) when a clear date follows the fitted peak and the model can be calibrated. With no observations after peak, the decline width is unconstrained, so the forecast uses 3P. Final estimates and other crop or index combinations use 3P. The historical seasons and yield equation always use the selected model. Fewer than two clear dates after the selected peak trigger a warning and limit reliability.
 
-Fewer than two distinct usable dates strictly after the selected model’s fitted peak trigger a warning and limit reliability. A projected decline can be poorly constrained even when the fit looks good. The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
+**Growth and decline.** The canopy curve models green cover. Its first derivative measures change in cover per day, which can turn negative as leaves senesce. It does not measure biomass accumulation. The 3P curve shares a width in log time and is asymmetric in calendar days. The 4P curve fits separate widths on either side of the peak, allowing rapid decline after slower canopy expansion. The choice depends on season stage and observations, without ranking models by fit score.
+
+The [reliability rating](lib/reliability.ts) summarizes fit quality and data coverage. It does not measure forecast accuracy.
 
 ## Display and export
 
