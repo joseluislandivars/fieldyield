@@ -66,8 +66,8 @@ export function MapView({ lang, basemap, drawing, ring, flyToken, flyTo, fitToke
     const map = new maplibregl.Map({
       container: holder.current,
       style: BASEMAPS.satellite,
-      center: [-97.75, 27.68],
-      zoom: 12,
+      center: [0, 20],
+      zoom: 1.6,
       attributionControl: { compact: true },
     });
     map.doubleClickZoom.disable();
