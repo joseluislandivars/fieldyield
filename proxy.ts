@@ -9,7 +9,7 @@ export async function proxy(request: NextRequest) {
   const dev = process.env.NODE_ENV === "development";
   const policy = [
     "default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self'",
-    "form-action 'self'", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
+    "form-action 'self'", "frame-src 'self' https://vercel.live", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     `img-src 'self' data: blob: ${maps}`,
     `connect-src 'self' blob: data: ${maps}${dev ? " ws: wss:" : ""}`,

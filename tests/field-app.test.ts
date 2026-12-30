@@ -62,6 +62,9 @@ it("keeps the year labels above their inputs in one grid row", () => {
   expect(css).toMatch(/--label-size:\s*12px/);
   expect(css).toMatch(/\.results-sheet h1\s*\{[^}]*font-size: 18px/);
   expect(css).toMatch(/width: 472px/);
+  expect(css).toMatch(/\.info-tip-text\s*\{[^}]*z-index: 50;/);
+  expect(css).toMatch(/\.area-pill \.area-label\s*\{[^}]*text-overflow: ellipsis;/);
+  expect(css).toMatch(/max-width: calc\(100vw - 472px - 1\.5rem - var\(--scale-slot\) - 24px\)/);
 });
 
 it("starts in English and switches labels, validation and map tools in place", () => {
@@ -91,6 +94,8 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(".crop-guide").hasAttribute("open")).toBe(false);
     expect(get("footer strong").textContent).toBe("Jose L. Landivar Scott");
     expect(get("footer").textContent).toContain(t.disclaimer);
+    expect(get("footer .app-build").textContent).toMatch(/^v1\.1\.1(?: · [0-9a-f]{7})?$/);
+    expect(get(".season-guard").textContent).toBe(t.needField);
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(`.choice[aria-label='${t.index}'] button[aria-pressed=true]`).textContent).toBe(t.canopy);
     expect(get(`input[type="date"]`).closest("label")?.textContent).toContain(t.planting);
@@ -115,6 +120,12 @@ it("starts in English and switches labels, validation and map tools in place", (
   }
   click(`button[aria-controls="crop-help"]`);
   expect(get(`button[aria-controls="crop-help"]`).getAttribute("aria-expanded")).toBe("true");
+  expect(get("#crop-help").classList.contains("is-open")).toBe(true);
+  act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(get(`button[aria-controls="crop-help"]`).getAttribute("aria-expanded")).toBe("false");
+  click(`button[aria-controls="crop-help"]`);
+  act(() => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  expect(get(`button[aria-controls="crop-help"]`).getAttribute("aria-expanded")).toBe("false");
   click(`button[aria-controls="cloud-help"]`);
   expect(get(`button[aria-controls="cloud-help"]`).getAttribute("aria-expanded")).toBe("true");
   click(`button[aria-controls="cotton-defaults"]`);
@@ -392,12 +403,14 @@ it("keeps Estimate yield disabled until a field is drawn, even after earlier yie
   const button = document.querySelector<HTMLButtonElement>(".primary")!;
   historyInputs().forEach(input => fill(input, "750"));
   expect(button.disabled).toBe(true);
+  expect(get(".season-guard").textContent).toBe(messages.EN.needField);
   const fetchMock = vi.fn(async () => Response.json({}));
   vi.stubGlobal("fetch", fetchMock);
   await act(async () => button.click());
   expect(fetchMock).not.toHaveBeenCalled();
   click("#draw");
   expect(button.disabled).toBe(false);
+  expect(document.querySelector(".season-guard")).toBeNull();
 });
 
 it("pads an uploaded boundary into the open map beside the desktop sheet", () => {

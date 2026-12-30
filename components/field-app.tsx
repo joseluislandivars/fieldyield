@@ -12,6 +12,7 @@ import { parseFieldFile } from "@/lib/files";
 import { formatCoordinates, ringAcres, ringCenter, UserError, type LngLat } from "@/lib/geo";
 import { predictionReliability } from "@/lib/reliability";
 import { DEFAULT_CLOUD_PERCENT, formatFieldArea } from "@/lib/format";
+import { appBuildLabel } from "@/lib/app-version";
 import { LANGUAGES, messages, equationText, fitSummary, indexName, nassLabel, type Language, type Labels } from "@/lib/i18n";
 import { isTexasField } from "@/lib/texas";
 import { notice, YIELD_RANGE_ERROR } from "@/lib/notices";
@@ -350,7 +351,7 @@ export function FieldApp() {
           {drawing ? <p className="map-toast glass">{t.corners}</p> : null}
           {acres != null ? (
             <div className="area-pill glass">
-              <span>{t.field} · {formatFieldArea(acres, t.locale)}</span>
+              <span className="area-label">{t.field} · {formatFieldArea(acres, t.locale)}</span>
               <span className="area-coords">
                 <span aria-hidden="true">·</span>
                 <button
@@ -513,6 +514,7 @@ export function FieldApp() {
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
         {!canEstimate ? <p className="season-guard" aria-live="polite">{seasonError ? notice(seasonError, lang, unit) : invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
+        {canEstimate && !ring ? <p className="season-guard" aria-live="polite">{t.needField}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
         {result ? <Results lang={lang} unit={unit} payload={result} /> : (
@@ -523,6 +525,7 @@ export function FieldApp() {
         )}
         <footer className="help">
           {t.developer} <strong>Jose L. Landivar Scott</strong>. {t.disclaimer}
+          <span className="app-build">{appBuildLabel()}</span>
         </footer>
       </section>
       </div>

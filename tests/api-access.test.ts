@@ -192,6 +192,13 @@ describe("public browser access", () => {
   it("issues a private browser cookie on page load and reuses it across tabs", async () => {
     const load = (value = "") => proxy(new NextRequest("https://field.example.test/", { headers: { cookie: value } }));
     const first = await load();
+    const policy = first.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("frame-src 'self' https://vercel.live");
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).not.toMatch(/script-src[^;]*vercel\.live/);
+    expect(policy).not.toMatch(/connect-src[^;]*vercel\.live/);
+    expect(policy).not.toMatch(/img-src[^;]*vercel\.live/);
+    expect(policy).not.toMatch(/style-src[^;]*vercel\.live/);
     expect(first.headers.get("cache-control")).toContain("no-store");
     const issued = first.cookies.get("__Host-fy-guest")!;
     expect(issued).toMatchObject({ httpOnly: true, secure: true, path: "/", sameSite: "lax" });
