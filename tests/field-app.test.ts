@@ -69,7 +69,7 @@ it("starts in English and switches labels, validation and map tools in place", (
   expect(get('.search-pill [aria-pressed=true]').textContent).toBe("EN");
   expect(Array.from(document.querySelectorAll(".search-pill .languages button"), button => button.textContent)).toEqual(["EN", "ES", "PT"]);
   historyInputs().forEach(input => fill(input, "750"));
-  click(".primary");
+  expect(document.querySelector<HTMLButtonElement>(".primary")!.disabled).toBe(true);
   for (const [n, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${n + 1})`);
     const t = messages[lang];
@@ -107,7 +107,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(document.querySelector("p#cloud-help")).toBeNull();
     expect(get("#cloud-help").textContent).toBe(t.mask);
     expect(t.estimate).toBe(["Yield estimate", "Estimación del rendimiento", "Estimativa de produtividade"][n]);
-    expect(get(".banner").textContent).toContain(["Draw", "dibuja", "desenhe"][n]);
+    expect(document.querySelector(".banner")).toBeNull();
     expect(t.units["qq/ha"]).toMatch(/100 (lbs|libras)/);
     expect(t.units["qq/ha"]).not.toMatch(/cotton|algodón|algodão/i);
     for (const label of Object.values(t.units)) expect(label).toBe(label.toLowerCase());
@@ -383,6 +383,20 @@ it("disables Estimate yield until two earlier seasons have harvested yields", ()
   expect(button.disabled).toBe(true);
   fill(historyInputs()[0], "9000");
   fill(historyInputs()[1], "9000");
+  expect(button.disabled).toBe(true);
+  click("#draw");
+  expect(button.disabled).toBe(false);
+});
+
+it("keeps Estimate yield disabled until a field is drawn, even after earlier yields are entered", async () => {
+  const button = document.querySelector<HTMLButtonElement>(".primary")!;
+  historyInputs().forEach(input => fill(input, "750"));
+  expect(button.disabled).toBe(true);
+  const fetchMock = vi.fn(async () => Response.json({}));
+  vi.stubGlobal("fetch", fetchMock);
+  await act(async () => button.click());
+  expect(fetchMock).not.toHaveBeenCalled();
+  click("#draw");
   expect(button.disabled).toBe(false);
 });
 

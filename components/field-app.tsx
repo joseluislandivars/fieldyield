@@ -508,7 +508,7 @@ export function FieldApp() {
           className={busy ? "primary is-busy" : "primary"}
           style={{ ["--progress" as string]: `${progress}%` }}
           onClick={() => void estimate()}
-          disabled={busy || !canEstimate}
+          disabled={busy || !canEstimate || !ring}
         >
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
