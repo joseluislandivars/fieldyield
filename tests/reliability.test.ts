@@ -1,25 +1,29 @@
 import { expect, it } from "vitest";
 import { predictionReliability } from "@/lib/reliability";
 import { estimateFromObservations } from "@/lib/yield";
-import { sampleSeasons } from "@/lib/sample";
+import { countySeasons, countyYields } from "./calhoun";
 
 function fixture(count = 5) {
-  const years = Array.from({ length: count }, (_, i) => 2025 - i);
+  const years = Array.from({ length: count }, (_, i) => 2024 - i);
   const estimate = estimateFromObservations({
     seasonDays: 150, todayDaysAfterPlanting: 150,
-    seasons: sampleSeasons([2026, ...years].map(year => ({ year, kind: year === 2026 ? "current" : "prior" }))),
-    harvestedYieldsLbsPerAcre: years.map((year, i) => ({ year, lbsPerAcre: 500 + 100 * i })),
+    seasons: countySeasons([2025, ...years]),
+    harvestedYieldsLbsPerAcre: countyYields(years),
   });
-  estimate.curves.slice(1).forEach((curve, i) => { curve.rAvg = 0.5 + i / 10; });
-  estimate.currentRAvg = 0.55;
-  Object.assign(estimate.curves[0], { rAvg: 0.55, r2: 0.95, clearDates: 12 });
-  estimate.equation = { a: 0, b: 1000, c: 0, kind: "linear" };
+  // Exercise the exact-fit branch algebraically using the published yields.
+  estimate.curves.slice(1).forEach(curve => {
+    curve.rAvg = countyYields([curve.year])[0].lbsPerAcre / 2000;
+  });
+  estimate.currentRAvg = 0.5;
+  Object.assign(estimate.curves[0], { rAvg: 0.5, r2: 0.95, clearDates: 12, postPeakDates: 3 });
+  estimate.equation = { a: 0, b: 2000, c: 0, kind: "linear" };
   return estimate;
 }
 
 it("requires sufficient historical seasons, field yields and coverage for a strong rating", () => {
   const estimate = fixture();
-  expect(predictionReliability(estimate)).toMatchObject({ level: "strong", r2: 1, seasons: 5 });
+  expect(predictionReliability(estimate)).toMatchObject({ level: "strong", seasons: 5 });
+  expect(predictionReliability(estimate)?.r2).toBeCloseTo(1);
   expect(predictionReliability(fixture(4))?.level).toBe("moderate");
   estimate.yieldComparison!.defaultCount = 1;
   expect(predictionReliability(estimate)?.level).toBe("moderate");
@@ -39,26 +43,25 @@ it("limits two-point fits, unreliable histories, extrapolation and sparse or poo
   estimate.curves[0].r2 = 0.9;
   estimate.equation!.b = -200;
   expect(predictionReliability(estimate)).toMatchObject({ level: "limited", weakHistory: true });
-  estimate.harvestedYields.forEach(y => { y.lbsPerAcre = 700; });
+  estimate.harvestedYields.forEach(y => { y.lbsPerAcre = estimate.harvestedYields[0].lbsPerAcre; });
+  estimate.yieldComparison!.averageLbsPerAcre = estimate.harvestedYields[0].lbsPerAcre;
   expect(predictionReliability(estimate)?.r2).toBeNull();
 });
 
-it("projects a 150-day 2026 season from six usable dates through day 75", () => {
-  const seasons = sampleSeasons([2026, 2024, 2022, 2020].map(year =>
-    ({ year, kind: year === 2026 ? "current" : "prior" })));
+it("projects a 150-day 2025 season with partial observations", () => {
+  const seasons = countySeasons([2025, 2024, 2022, 2020]);
   seasons[0].observations = seasons[0].observations.filter(o => o.day <= 75);
-  expect(seasons[0].observations).toHaveLength(6);
+  const early = seasons[0].observations;
+  expect(early.length).toBeGreaterThanOrEqual(6);
   const estimate = estimateFromObservations({
     seasonDays: 150, todayDaysAfterPlanting: 75, seasons,
-    harvestedYieldsLbsPerAcre: [
-      { year: 2024, lbsPerAcre: 950 }, { year: 2022, lbsPerAcre: 1000 }, { year: 2020, lbsPerAcre: 1050 },
-    ],
+    harvestedYieldsLbsPerAcre: countyYields([2024, 2022, 2020]),
   });
   expect(estimate.predictedLbsPerAcre).toBeGreaterThan(0);
   expect(estimate.extrapolated).toBe(true);
-  expect(estimate.percentThroughDay).toBe(75);
+  expect(estimate.percentThroughDay).toBe(5 * Math.floor(early.at(-1)!.day / 5));
   expect(estimate.curves[0].grid.at(-1)?.day).toBe(150);
-  expect(predictionReliability(estimate)).toMatchObject({ level: "limited", lastDay: 75, dates: 6 });
+  expect(predictionReliability(estimate)).toMatchObject({ level: "limited", lastDay: early.at(-1)!.day, dates: early.length });
 });
 
 it("limits even a strong estimate until two clear dates follow peak canopy", () => {

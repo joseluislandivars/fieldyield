@@ -1,14 +1,13 @@
 import { expect, it } from "vitest";
 import { fitSplitCanopy } from "@/lib/split-log-normal";
-import { sampleSeasons } from "@/lib/sample";
+import { countySeasons, countyYields } from "./calhoun";
 import { estimateFromObservations, forecastEstimate, type EstimateInput } from "@/lib/yield";
 import { predictionReliability } from "@/lib/reliability";
 
 // Calhoun County 2022, 15 March anchor. Retain the July and August observations
 // here to verify that the June 30 replay only fits the first eight readings.
 function trial(): EstimateInput {
-  const seasons = sampleSeasons([2022, 2021, 2020, 2019].map(year =>
-    ({ year, kind: year === 2022 ? "current" : "prior" })));
+  const seasons = countySeasons([2022, 2021, 2020, 2019]);
   seasons[0].observations = [
     [7, 0.009979925437338687], [12, 0.008031088082901554], [22, 0.010725552050473186],
     [62, 0.14051538514968395], [72, 0.39202753082879266], [92, 0.8424335137679454],
@@ -17,7 +16,7 @@ function trial(): EstimateInput {
   ].map(([day, ndvi]) => ({ day, ndvi }));
   return {
     seasonDays: 150, todayDaysAfterPlanting: 107, seasons, crop: "cotton", vegetationIndex: "canopeo",
-    harvestedYieldsLbsPerAcre: [2021, 2020, 2019].map((year, i) => ({ year, lbsPerAcre: 750 + i * 20 })),
+    harvestedYieldsLbsPerAcre: countyYields([2021, 2020, 2019]),
   };
 }
 
@@ -65,8 +64,8 @@ it("counts distinct dates instead of multiple images on the same day", () => {
 
 it("falls back to a shared width when growth is still rising at the forecast date", () => {
   const input = trial();
-  input.seasons[0].observations = [20, 35, 50, 65, 80, 95, 105].map(day =>
-    ({ day, ndvi: 0.9 * Math.exp(-0.5 * (Math.log(day / 130) / 0.4) ** 2) }));
+  input.todayDaysAfterPlanting = 92;
+  input.seasons[0].observations = input.seasons[0].observations.filter(o => o.day <= 92);
   const result = forecastEstimate(input);
   expect(result.model).toBe("3P");
   expect(result.curves[0].postPeakDates).toBe(0);

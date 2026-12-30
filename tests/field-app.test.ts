@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FieldApp } from "@/components/field-app";
 import { messages, LANGUAGES } from "@/lib/i18n";
-import { sampleSeasons } from "@/lib/sample";
+import { countySeasons } from "./calhoun";
 import { estimateFromObservations } from "@/lib/yield";
 import { formatYield, YIELD_UNITS } from "@/lib/yield-units";
 import { downloadNdviPng } from "@/lib/ndvi-chart";
@@ -150,7 +150,7 @@ it("converts the statewide preset, preserves edits through every unit, and sends
   const estimate = estimateFromObservations({
     seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "texas_nass",
     harvestedYieldsLbsPerAcre: [{ year: 2023, lbsPerAcre: 1000 }],
-    seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
+    seasons: countySeasons([2025, 2023, 2021, 2019]),
   });
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
     dataSource: "sample", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate,
@@ -248,7 +248,7 @@ it("still allows selection if storage is disabled", () => {
 function fieldPayload() {
   const estimate = estimateFromObservations({
     seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "texas_nass", harvestedYieldsLbsPerAcre: [],
-    seasons: sampleSeasons([2025, 2023, 2021, 2019].map(year => ({ year, kind: year === 2025 ? "current" : "prior" }))),
+    seasons: countySeasons([2025, 2023, 2021, 2019]),
   });
   return { dataSource: "sentinel-2", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate };
 }

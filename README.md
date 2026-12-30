@@ -18,15 +18,6 @@ Texas soybean yields come from USDA NASS *Crop Production* summaries for [2015�
 
 Check **Use entered date** to keep the date you typed for the target year only. Earlier calibration seasons still use the satellite planting-date estimate. Estimate yield needs at least two earlier seasons with harvested yields. To test the model, use a known harvest as the target and fit only earlier years. Compare the prediction with the actual harvest across several seasons before relying on it.
 
-## Example output
-
-Both charts use simulated observations and the same three past harvests. Blue shows the 2026 curve. The dashed line averages all four seasons.
-
-<p>
-  <img src="docs/images/canopy-cover-sample.png" width="49%" alt="Sample Canopy Cover curves over 150 days. Predicted 2026 yield is 1,194 lbs/acre.">
-  <img src="docs/images/ndvi-sample.png" width="49%" alt="Sample NDVI curves over 150 days. Predicted 2026 yield is 1,254 lbs/acre.">
-</p>
-
 ## How FieldYield estimates yield
 
 1. **Find planting dates.** Enter the target planting date. Leave **Use entered date** unchecked to let FieldYield [estimate it](lib/planting.ts) from MSAVI2, using the crop lag (Cotton 40 days, Corn 27, Soybean 30, Sorghum 25, Winter wheat 22, or Custom). The Sorghum lag is the median from 20 clean commercial grain sorghum site-years in the [Texas A&M AgriLife Grain Sorghum Performance Trials, 2023–2026](https://varietytesting.tamu.edu/grainsorghum/). Check **Use entered date** to use the exact entered date for the target year only. Earlier calibration seasons still run the MSAVI2 estimate.
@@ -109,20 +100,33 @@ Sentinel-2 data are used under the Copernicus Sentinel Data Legal Notice. Basema
 
   **Imagery gaps.** The paper describes harmonized surface reflectance. FieldYield uses the Landsat component when eligible Sentinel-2 observations are sparse.
 
-### Data and software
+### Data
 
 - USDA National Agricultural Statistics Service (2018–2025). [Quick Stats county survey extract](https://quickstats.nass.usda.gov/data/spreadsheet/40D488EE-84D9-32AD-913B-DE3B3ED4BAC5.csv). *USDA NASS*, upland cotton lint yield in pounds per harvested acre.
 
-  **County benchmark.** The historical average uses published values for the selected prior years. It stays separate from field records and the Texas statewide defaults.
+  Provides prior-year county benchmarks.
+
 - U.S. Census Bureau (2024). [Cartographic boundary files](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html). *U.S. Census Bureau*, counties at 1:500,000.
 
-  **County lookup.** The [benchmark builder](scripts/county-nass.py) simplifies county outlines for local lookup by field center.
+  The [builder](scripts/county-nass.py) simplifies outlines for county lookup.
+
 - Copernicus. [Sentinel-2 Level-2A](https://sentiwiki.copernicus.eu/web/s2-products). *Copernicus Sentinel-2*, surface reflectance and scene classification.
 
-  **Field observations.** The [satellite reader](lib/sentinel.ts) uses these bands to calculate vegetation indices and exclude clouds and shadows.
+  [Field indices](lib/sentinel.ts) use reflectance and cloud masks.
+
 - NASA. [Harmonized Landsat and Sentinel-2](https://hls.gsfc.nasa.gov/). *NASA HLS*, HLSL30 v2.0.
 
-  **Supplemental imagery.** FieldYield can add 30 m Landsat observations when the gap, field size and band requirements are met.
+  Adds eligible 30 m Landsat observations.
+
+- USDA National Agricultural Statistics Service. [Crop Sequence Boundaries](https://data.nass.usda.gov/Research_and_Science/Crop-Sequence-Boundaries/index.php). USDA.
+
+  [Calhoun checks](tests/calhoun.ts) use 2019–2025 cotton boundaries, modified Copernicus Sentinel-2 observations and county yields. The observations are acreage-weighted by date, with March 15 as day zero.
+
+### Software
+
+- Schindler, F., & contributors. [GeoTIFF.js](https://github.com/geotiffjs/geotiff.js), v3.0.5. GitHub, MIT.
+
+  Reads satellite raster windows for field observations.
 
 ## How to cite
 
