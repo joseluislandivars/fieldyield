@@ -174,5 +174,16 @@ export function pastYieldYears(plantingDate: string, includedText: string, today
   if (parsed.kind === "blank") {
     return seasonYears(plantingDate, null, today).filter((row) => row.kind === "prior").map((row) => row.year);
   }
-  return [...parsed.years].filter((year) => year !== plantingYear).sort((a, b) => b - a);
+  return [...parsed.years].filter((year) => year < plantingYear).sort((a, b) => b - a);
+}
+
+/** Keep the input guard consistent with the server even during edits. */
+export function seasonInputError(date: string, years: string, days: string): string {
+  const parsed = readIncludedYears(years);
+  if (isIsoDate(date) && parsed.kind !== "blank" && parsed.years.some(year => year > Number(date.slice(0, 4)))) {
+    return "Use only years up to the planting year.";
+  }
+  const length = Number(days);
+  return Number.isFinite(length) && length >= 30 && length <= 300
+    ? "" : "Season length must be between 30 and 300 days.";
 }

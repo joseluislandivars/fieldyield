@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, capCurrentSeason, effectivePlantingDate, parseIncludedYears, pastYieldYears, sameMonthDay, seasonYears, windowsFromPlantings, type YearPlanting } from "@/lib/dates";
+import { addDays, capCurrentSeason, effectivePlantingDate, parseIncludedYears, pastYieldYears, seasonInputError, sameMonthDay, seasonYears, windowsFromPlantings, type YearPlanting } from "@/lib/dates";
 import { reflectanceOffset } from "@/lib/sentinel";
 import {
   formatAcres,
@@ -649,6 +649,10 @@ describe("planting date assumption", () => {
       [2022, "prior"],
       [2020, "prior"],
     ]);
+    expect(pastYieldYears("2024-03-19", "2020,2022,2024,2025")).toEqual([2022, 2020]);
+    expect(seasonInputError("2024-03-19", "2020,2025", "150")).toMatch(/planting year/);
+    for (const days of ["0", "999", "", "abc"]) expect(seasonInputError("2024-03-19", "", days)).toMatch(/300 days/);
+    for (const days of ["30", "300"]) expect(seasonInputError("2024-03-19", "2020,2024", days)).toBe("");
     expect(pastYieldYears("2026-03-19", "")).toEqual([2025, 2024, 2023, 2022, 2021]);
     expect(pastYieldYears("2026-03-19", "2020, 2022, 2024")).toEqual([2024, 2022, 2020]);
     expect(pastYieldYears("2026-03-19", "2020, 2022, 2024, 2026")).toEqual([2024, 2022, 2020]);

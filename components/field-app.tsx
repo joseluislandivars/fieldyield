@@ -7,7 +7,7 @@ import { CountyBenchmark } from "@/components/county-benchmark";
 import { PlaceSearch } from "@/components/place-search";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
-import { daysBetween, isIsoDate, parseIncludedYears, pastYieldYears, type YearPlanting } from "@/lib/dates";
+import { daysBetween, isIsoDate, parseIncludedYears, pastYieldYears, seasonInputError, type YearPlanting } from "@/lib/dates";
 import { parseFieldFile } from "@/lib/files";
 import { formatCoordinates, ringAcres, ringCenter, UserError, type LngLat } from "@/lib/geo";
 import { predictionReliability } from "@/lib/reliability";
@@ -144,7 +144,8 @@ export function FieldApp() {
   const history = years.map(year => ({ year, lbsPerAcre: yields[year]?.lbsPerAcre ?? null }));
   const invalidYield = history.some(row => row.lbsPerAcre != null && !isValidHarvestedYield(row.lbsPerAcre));
   const missing = history.some(row => row.lbsPerAcre == null && !defaultHarvestedYield(row.year, yieldDefault, crop));
-  const canEstimate = years.length >= 2 && !invalidYield && !missing;
+  const seasonError = seasonInputError(plantingDate, includedYears, seasonDays);
+  const canEstimate = !seasonError && years.length >= 2 && !invalidYield && !missing;
   const request = JSON.stringify({
     polygon: { type: "Polygon", coordinates: [ring] },
     plantingDate, asOfDate, useEnteredPlantingDate: useEnteredDate, crop, plantingLagDays: crop === "custom" ? Number(customLag) : CROP_LAGS[crop], seasonDays: Number(seasonDays), cloudPercent, includedYears,
@@ -511,7 +512,7 @@ export function FieldApp() {
         >
           <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
-        {!canEstimate ? <p className="season-guard">{invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
+        {!canEstimate ? <p className="season-guard" aria-live="polite">{seasonError ? notice(seasonError, lang, unit) : invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
         {completed && !result ? <p className="banner" role="status">{t.stale}</p> : null}
         {result ? <Results lang={lang} unit={unit} payload={result} /> : (

@@ -8,7 +8,7 @@ Type a place name and choose a suggestion, or enter coordinates. Press Enter to 
 
 **FieldYield has been tested only on cotton.** The regression learns from prior harvests, so you can explore other crops. The planting-date rule and seasonal curve may fit them differently.
 
-Choose years when the same crop grew in this field. Enter every historical yield in the same unit. **Field** uses only your entries. Yields above 8,000 lbs/acre are accepted in any supported unit.
+Choose years when the same crop grew in this field. Enter only years up to the planting year and a season length of 30 to 300 days. Only earlier harvests appear in the calibration inputs. Enter every historical yield in the same unit. **Field** uses only your entries. Yields above 8,000 lbs/acre are accepted in any supported unit.
 
 **Field** is the default. If records are missing, choose **Texas NASS** to fill blank years with statewide averages for cotton lint, corn, soybean, sorghum or winter wheat. These are rough benchmarks, especially outside Texas. Your entries take priority. Enter yields for any missing years and for Custom crops. Changing the crop or field resets the source.
 
