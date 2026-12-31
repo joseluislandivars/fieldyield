@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { LocalServerStatus } from "@/components/local-server-status";
 import "./globals.css";
 
 // A unique script nonce is generated on every document request.
@@ -18,7 +19,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <LocalServerStatus />
+        {children}
+      </body>
     </html>
   );
 }

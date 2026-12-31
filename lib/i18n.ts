@@ -74,6 +74,10 @@ const en = {
   axis: "Days after planting", legend: "Mean (all years)", download: "Download PNG",
   chart: "Modeled {index} by days after planting", fallback: "Fallback planting date", estimated: "Estimated planting date",
   range: "Enter a yield of zero or more in {unit}.", failed: "Unable to complete the request. Please try again.",
+  serverStopped: "FieldYield stopped running",
+  serverStoppedBody: "The terminal window that runs FieldYield was closed, so this page can no longer process files. Open the FieldYield folder and run `bash start.sh` (macOS) or `Start.cmd` (Windows), then reload this page.",
+  reloadPage: "Reload page",
+  stopped: "Stopped",
 };
 
 const es: typeof en = {
@@ -145,6 +149,10 @@ const es: typeof en = {
   axis: "Días después de la siembra", legend: "Promedio (todos los años)", download: "Descargar PNG",
   chart: "Modelo de {index} según los días después de la siembra", fallback: "Fecha de siembra de referencia", estimated: "Fecha de siembra estimada",
   range: "Ingresa un rendimiento de cero o más en {unit}.", failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
+  serverStopped: "FieldYield dejó de ejecutarse",
+  serverStoppedBody: "La ventana de terminal que ejecuta FieldYield se cerró, así que esta página ya no puede procesar archivos. Abre la carpeta de FieldYield y ejecuta `bash start.sh` (macOS) o `Start.cmd` (Windows), luego vuelve a cargar esta página.",
+  reloadPage: "Volver a cargar la página",
+  stopped: "Detenido",
 };
 
 const pt: typeof en = {
@@ -216,6 +224,10 @@ const pt: typeof en = {
   axis: "Dias após o plantio", legend: "Média (todos os anos)", download: "Baixar PNG",
   chart: "Modelo de {index} por dias após o plantio", fallback: "Data de plantio de referência", estimated: "Data de plantio estimada",
   range: "Informe uma produtividade igual ou superior a zero em {unit}.", failed: "Não foi possível concluir a solicitação. Tente novamente.",
+  serverStopped: "FieldYield parou de executar",
+  serverStoppedBody: "A janela do terminal que executa o FieldYield foi fechada, então esta página não pode mais processar arquivos. Abra a pasta do FieldYield e execute `bash start.sh` (macOS) ou `Start.cmd` (Windows), depois recarregue esta página.",
+  reloadPage: "Recarregar página",
+  stopped: "Parado",
 };
 
 export const messages = { EN: en, ES: es, PT: pt };

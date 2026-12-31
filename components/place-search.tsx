@@ -13,9 +13,11 @@ type Props = {
   lang: Language;
   children?: React.ReactNode;
   onPlace: (lng: number, lat: number) => void;
+  disabled?: boolean;
+  stoppedLabel?: string;
 };
 
-export function PlaceSearch({ lang, onPlace, children }: Props) {
+export function PlaceSearch({ lang, onPlace, children, disabled = false, stoppedLabel = "Stopped" }: Props) {
   const t = messages[lang];
   const listId = useId();
   const submitPending = useRef(false);
@@ -40,7 +42,7 @@ export function PlaceSearch({ lang, onPlace, children }: Props) {
   }
 
   useEffect(() => {
-    if (!open || reading.type !== "text" || text.length < 2) return;
+    if (disabled || !open || reading.type !== "text" || text.length < 2) return;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
@@ -69,7 +71,7 @@ export function PlaceSearch({ lang, onPlace, children }: Props) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, reading.type, text, lang, retry]);
+  }, [disabled, open, reading.type, text, lang, retry]);
 
   const options = reading.type === "coordinates"
     ? [{ id: "coords", label: t.goToCoordinates, detail: text, lng: reading.lng, lat: reading.lat }]
@@ -96,7 +98,7 @@ export function PlaceSearch({ lang, onPlace, children }: Props) {
           ref={input} role="combobox" aria-label={t.search} aria-autocomplete="list"
           aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
           aria-activedescendant={expanded ? optionId(active) : undefined}
-          placeholder={t.search} autoComplete="off" spellCheck={false} maxLength={120}
+          placeholder={t.search} autoComplete="off" spellCheck={false} maxLength={120} disabled={disabled}
           value={query}
           onFocus={() => { if (text) setOpen(true); }}
           onChange={event => {
@@ -132,7 +134,7 @@ export function PlaceSearch({ lang, onPlace, children }: Props) {
             }
           }}
         />
-        {busy && <span role="status" className="sr-only">{t.searching}</span>}
+        {disabled && busy ? <span role="status">{stoppedLabel}</span> : busy ? <span role="status" className="sr-only">{t.searching}</span> : null}
         {children}
       </div>
       {expanded && (

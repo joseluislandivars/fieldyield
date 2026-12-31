@@ -76,6 +76,19 @@ function usePreference<T extends string>(key: string, choices: readonly T[], fal
 
 export function FieldApp() {
   const [lang, setLang] = usePreference<Language>("fieldyield.language", LANGUAGES, "EN");
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("fieldyield-language", { detail: lang }));
+  }, [lang]);
+  useEffect(() => {
+    const onServer = (event: Event) => {
+      const stopped = Boolean((event as CustomEvent<{ stopped: boolean }>).detail?.stopped);
+      setServerStopped(stopped);
+      if (!stopped) setEstimateInterrupted(false);
+    };
+    window.addEventListener("fieldyield-local-server", onServer);
+    setServerStopped(document.documentElement.dataset.localServer === "stopped");
+    return () => window.removeEventListener("fieldyield-local-server", onServer);
+  }, []);
   const [unit, setUnit] = usePreference<YieldUnit>("fieldyield.unit", YIELD_UNITS, DEFAULT_YIELD_UNIT);
   const t = messages[lang];
   useEffect(() => {
@@ -114,6 +127,8 @@ export function FieldApp() {
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [serverStopped, setServerStopped] = useState(false);
+  const [estimateInterrupted, setEstimateInterrupted] = useState(false);
   const [error, setError] = useState("");
   const [completed, setCompleted] = useState<{ request: string; payload: YieldPayload } | null>(null);
 
@@ -161,6 +176,8 @@ export function FieldApp() {
   }
 
   async function estimate() {
+    if (serverStopped) return;
+    setEstimateInterrupted(false);
     setError("");
     try {
       parseIncludedYears(includedYears);
@@ -242,8 +259,12 @@ export function FieldApp() {
           }
         }
       }
-      if (!finished) setError("The estimate did not finish.");
+      if (!finished) {
+        setEstimateInterrupted(true);
+        setError("The estimate did not finish.");
+      }
     } catch {
+      setEstimateInterrupted(true);
       setError("The estimate did not finish. Check the connection and try again.");
     } finally {
       setBusy(false);
@@ -285,7 +306,7 @@ export function FieldApp() {
         }}
       />
       <div className="map-chrome">
-        <PlaceSearch lang={lang} onPlace={go}>
+        <PlaceSearch lang={lang} onPlace={go} disabled={serverStopped} stoppedLabel={t.stopped}>
           <div className="languages" role="group" aria-label={t.language}>
             {LANGUAGES.map((code) => (
               <button key={code} type="button" lang={messages[code].locale} title={messages[code].name}
@@ -506,13 +527,14 @@ export function FieldApp() {
           <CountyBenchmark ring={ring} years={years} targetYear={Number(plantingDate.slice(0, 4))} t={t} unit={unit} />}
         <button
           type="button"
-          className={busy ? "primary is-busy" : "primary"}
+          className={busy && !serverStopped ? "primary is-busy" : "primary"}
           style={{ ["--progress" as string]: `${progress}%` }}
           onClick={() => void estimate()}
-          disabled={busy || !canEstimate || !ring}
+          disabled={serverStopped || busy || !canEstimate || !ring}
         >
-          <span>{busy ? `${t.reading} ${progress}%` : t.calculate}</span>
+          <span>{serverStopped && (busy || estimateInterrupted) ? t.stopped : busy ? `${t.reading} ${progress}%` : t.calculate}</span>
         </button>
+        {serverStopped && (busy || estimateInterrupted) ? <p role="status">{t.stopped}</p> : null}
         {!canEstimate ? <p className="season-guard" aria-live="polite">{seasonError ? notice(seasonError, lang, unit) : invalidYield ? notice(YIELD_RANGE_ERROR, lang, unit) : years.length < 2 ? t.needSeasons : t.requiredYields}</p> : null}
         {canEstimate && !ring ? <p className="season-guard" aria-live="polite">{t.needField}</p> : null}
         {error ? <p className="banner" role="alert">{notice(error, lang, unit)}</p> : null}
