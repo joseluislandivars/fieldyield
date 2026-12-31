@@ -43,9 +43,13 @@ function setStopped(next: boolean) {
   emit();
 }
 
-function subscribe(listener: () => void) {
+export function subscribeLocalServer(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+function subscribe(listener: () => void) {
+  return subscribeLocalServer(listener);
 }
 
 export function useLocalServerStopped() {
