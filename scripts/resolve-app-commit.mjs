@@ -55,7 +55,16 @@ async function fromGitHub() {
   return "";
 }
 
-const sha = gitHead() || await fromGitHub();
+async function resolveGitHub() {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const sha = await fromGitHub();
+    if (sha) return sha;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return "";
+}
+
+const sha = gitHead() || await resolveGitHub();
 if (!/^[0-9a-f]{40}$/.test(sha)) {
   throw new Error("Could not resolve the commit for this build.");
 }
