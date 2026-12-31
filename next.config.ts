@@ -1,13 +1,16 @@
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { NextConfig } from "next";
+import { APP_COMMIT } from "./lib/app-commit";
 
 function shortCommit() {
   try {
-    return execSync("git rev-parse --short=7 HEAD", { encoding: "utf8" }).trim();
+    const fromGit = execSync("git rev-parse --short=7 HEAD", { encoding: "utf8" }).trim();
+    if (fromGit) return fromGit;
   } catch {
-    return "";
+    // The published build has no git checkout.
   }
+  return APP_COMMIT;
 }
 
 const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
