@@ -60,7 +60,7 @@ it("shows the stopped banner after the local server exits and clears it after re
   const port = Number(new URL(url).port);
   const health = await fetch(url + "/api/local-health");
   expect(health.headers.get("cache-control")).toBe("no-store");
-  expect(await health.json()).toEqual({ ok: true, app: "FieldYield", version: "1.1.2" });
+  expect(await health.json()).toEqual({ ok: true, app: "FieldYield", version: "1.1.3" });
 
   const debugPort = 9334;
   const profile = mkdtempSync(path.join(tmpdir(), "fieldyield-status-"));

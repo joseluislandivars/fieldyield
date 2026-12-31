@@ -150,8 +150,8 @@ const es: typeof en = {
   chart: "Modelo de {index} según los días después de la siembra", fallback: "Fecha de siembra de referencia", estimated: "Fecha de siembra estimada",
   range: "Ingresa un rendimiento de cero o más en {unit}.", failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
   serverStopped: "FieldYield dejó de ejecutarse",
-  serverStoppedBody: "La ventana de terminal que ejecuta FieldYield se cerró, así que esta página ya no puede procesar archivos. Abre la carpeta de FieldYield y ejecuta `bash start.sh` (macOS) o `Start.cmd` (Windows), luego vuelve a cargar esta página.",
-  reloadPage: "Volver a cargar la página",
+  serverStoppedBody: "Se cerró la ventana de terminal que ejecuta FieldYield, así que esta página ya no puede procesar archivos. Abre la carpeta de FieldYield y ejecuta `bash start.sh` (macOS) o `Start.cmd` (Windows), luego recarga esta página.",
+  reloadPage: "Recargar página",
   stopped: "Detenido",
 };
 
@@ -225,7 +225,7 @@ const pt: typeof en = {
   chart: "Modelo de {index} por dias após o plantio", fallback: "Data de plantio de referência", estimated: "Data de plantio estimada",
   range: "Informe uma produtividade igual ou superior a zero em {unit}.", failed: "Não foi possível concluir a solicitação. Tente novamente.",
   serverStopped: "FieldYield parou de executar",
-  serverStoppedBody: "A janela do terminal que executa o FieldYield foi fechada, então esta página não pode mais processar arquivos. Abra a pasta do FieldYield e execute `bash start.sh` (macOS) ou `Start.cmd` (Windows), depois recarregue esta página.",
+  serverStoppedBody: "A janela do terminal que executa FieldYield foi fechada, então esta página não pode mais processar arquivos. Abra a pasta do FieldYield e execute `bash start.sh` (macOS) ou `Start.cmd` (Windows), depois recarregue esta página.",
   reloadPage: "Recarregar página",
   stopped: "Parado",
 };

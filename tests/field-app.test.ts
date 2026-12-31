@@ -103,7 +103,7 @@ it("starts in English and switches labels, validation and map tools in place", (
     expect(get(".crop-guide").hasAttribute("open")).toBe(false);
     expect(get("footer strong").textContent).toBe("Jose L. Landivar Scott");
     expect(get("footer").textContent).toContain(t.disclaimer);
-    expect(get("footer .app-build").textContent).toBe(`v1.1.2 · ${process.env.NEXT_PUBLIC_APP_COMMIT}`);
+    expect(get("footer .app-build").textContent).toBe(`v1.1.3 · ${process.env.NEXT_PUBLIC_APP_COMMIT}`);
     expect(get(".season-guard").textContent).toBe(t.needField);
     expect(get(".tool").dataset.tip).toBe(t.zoomIn);
     expect(get(`.choice[aria-label='${t.index}'] button[aria-pressed=true]`).textContent).toBe(t.canopy);

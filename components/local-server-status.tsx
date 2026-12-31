@@ -94,14 +94,19 @@ export function LocalServerStatus() {
 
   if (!stopped) return null;
   const t = messages[lang];
+  const title = t.serverStopped;
+  const body = t.serverStoppedBody;
+  const reload = t.reloadPage;
   return (
     <div className="local-server-banner" role="alert">
-      <CircleAlert size={20} aria-hidden />
-      <div>
-        <strong>{t.serverStopped}</strong>
-        <p>{t.serverStoppedBody}</p>
+      <CircleAlert size={18} aria-hidden />
+      <div className="local-server-banner-copy">
+        <strong>{title}</strong>
+        <p>{body}</p>
       </div>
-      <button type="button" className="primary" onClick={() => location.reload()}>{t.reloadPage}</button>
+      <button type="button" onClick={() => location.reload()}>
+        {reload}
+      </button>
     </div>
   );
 }
