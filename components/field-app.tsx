@@ -4,6 +4,7 @@ import { ChevronDown, FileUp, Info, Layers, Minus, Pentagon, Plus } from "lucide
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CountyBenchmark } from "@/components/county-benchmark";
+import { useLocalServerStopped } from "@/components/local-server-status";
 import { PlaceSearch } from "@/components/place-search";
 import { MapView, type MapApi } from "@/components/map-view";
 import { BASEMAP_OPTIONS, type BasemapId } from "@/lib/basemaps";
@@ -79,16 +80,7 @@ export function FieldApp() {
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("fieldyield-language", { detail: lang }));
   }, [lang]);
-  useEffect(() => {
-    const onServer = (event: Event) => {
-      const stopped = Boolean((event as CustomEvent<{ stopped: boolean }>).detail?.stopped);
-      setServerStopped(stopped);
-      if (!stopped) setEstimateInterrupted(false);
-    };
-    window.addEventListener("fieldyield-local-server", onServer);
-    setServerStopped(document.documentElement.dataset.localServer === "stopped");
-    return () => window.removeEventListener("fieldyield-local-server", onServer);
-  }, []);
+  const serverStopped = useLocalServerStopped();
   const [unit, setUnit] = usePreference<YieldUnit>("fieldyield.unit", YIELD_UNITS, DEFAULT_YIELD_UNIT);
   const t = messages[lang];
   useEffect(() => {
@@ -127,8 +119,10 @@ export function FieldApp() {
   const [progress, setProgress] = useState(0);
   const [menu, setMenu] = useState<"basemap" | "upload" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [serverStopped, setServerStopped] = useState(false);
   const [estimateInterrupted, setEstimateInterrupted] = useState(false);
+  useEffect(() => {
+    if (!serverStopped) setEstimateInterrupted(false);
+  }, [serverStopped]);
   const [error, setError] = useState("");
   const [completed, setCompleted] = useState<{ request: string; payload: YieldPayload } | null>(null);
 
