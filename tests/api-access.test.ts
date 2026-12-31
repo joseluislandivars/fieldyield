@@ -10,6 +10,9 @@ import { POST as yieldPost, maxDuration } from "@/app/api/yield/route";
 import { POST as searchPost } from "@/app/api/imagery/search/route";
 import { GET as geocode } from "@/app/api/geocode/route";
 import { GET as tile } from "@/app/api/imagery/tiles/[z]/[x]/[y]/route";
+import { readFileSync } from "node:fs";
+import { countyPolygon } from "./real-data";
+import { countyYields } from "./calhoun";
 
 vi.mock("@/lib/api-limits", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api-limits")>(),
@@ -146,9 +149,9 @@ it.each([0, 25, 100, -1, 101])("validates a cloud limit of %i%% in the API", asy
   const response = await yieldPost(new Request("https://field.example.test/api/yield", {
     method: "POST", headers: identity(await sign()),
     body: JSON.stringify({
-      crop: "corn", yields: [{ year: 2022, lbsPerAcre: 17000 }, { year: 2023, lbsPerAcre: 16000 }],
+      crop: "cotton", yields: countyYields([2022, 2023]),
       plantingDate: "2024-04-10", includedYears: "2024,2023,2022", cloudPercent,
-      polygon: { type: "Polygon", coordinates: [[[-97, 27], [-97.01, 27], [-97, 27.01], [-97, 27]]] },
+      polygon: countyPolygon,
     }),
   }));
   if (cloudPercent < 0 || cloudPercent > 100) {
@@ -261,27 +264,28 @@ describe("public browser access", () => {
       headers: { ...sameOrigin, "content-type": "application/json" }, method: "POST", body: JSON.stringify(data),
     });
     const estimate = await yieldPost(post("yield", {
-      crop: "corn", yields: [{ year: 2022, lbsPerAcre: 17000 }, { year: 2023, lbsPerAcre: 16000 }],
+      crop: "cotton", yields: countyYields([2022, 2023]),
       plantingDate: "2024-04-10", includedYears: "2024,2023,2022",
-      polygon: { type: "Polygon", coordinates: [[[-97, 27], [-97.01, 27], [-97, 27.01], [-97, 27]]] },
+      polygon: countyPolygon,
     }));
     expect(estimate.status).toBe(200);
     expect((await estimate.json()).vegetationIndex).toBe("canopeo");
 
-    const scene = "example-sentinel";
+    const scene = "S2B_MSIL2A_20250619T165849_R069_T14RQS_20250619T215706";
+    const tileBytes = readFileSync(new URL("./fixtures/sentinel-tile.png", import.meta.url));
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(Response.json({ features: [{ id: scene }] }))
-      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2]), { headers: { "content-type": "image/png" } })));
-    const search = await searchPost(post("imagery/search", { source: "sentinel-2", west: -98, south: 27, east: -97, north: 28 }));
+      .mockResolvedValueOnce(new Response(tileBytes, { headers: { "content-type": "image/png" } })));
+    const search = await searchPost(post("imagery/search", { source: "sentinel-2", west: -96.81, south: 28.22, east: -96.78, north: 28.28 }));
     expect(search.status).toBe(200);
     expect(fetch).toHaveBeenCalledWith("https://planetarycomputer.microsoft.com/api/stac/v1/search",
       expect.objectContaining({ body: expect.stringContaining('"collections":["sentinel-2-l2a"]') }));
     const { tileTemplate } = (await search.json()).scenes[0];
-    const tileUrl = tileTemplate.replace("{z}/{x}/{y}", "1/0/0");
+    const tileUrl = tileTemplate.replace("{z}/{x}/{y}", "10/236/428");
     const image = await tile(new Request("https://field.example.test" + tileUrl, { headers: sameOrigin }),
-      { params: Promise.resolve({ z: "1", x: "0", y: "0" }) });
+      { params: Promise.resolve({ z: "10", x: "236", y: "428" }) });
     expect(fetch).toHaveBeenLastCalledWith(
-      `https://planetarycomputer.microsoft.com/api/data/v1/collections/sentinel-2-l2a/items/${scene}/tiles/WebMercatorQuad/1/0/0@1x.png?assets=visual`,
+      `https://planetarycomputer.microsoft.com/api/data/v1/collections/sentinel-2-l2a/items/${scene}/tiles/WebMercatorQuad/10/236/428@1x.png?assets=visual`,
       expect.anything(),
     );
     expect(image.status).toBe(200);

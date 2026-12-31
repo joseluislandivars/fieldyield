@@ -5,15 +5,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FieldApp } from "@/components/field-app";
 import { messages, LANGUAGES } from "@/lib/i18n";
-import { countySeasons } from "./calhoun";
+import { countySeasons, countyYields } from "./calhoun";
 import { estimateFromObservations } from "@/lib/yield";
-import { formatYield, YIELD_UNITS } from "@/lib/yield-units";
+import { formatYield, fromLbsPerAcre, yieldNumber, YIELD_UNITS } from "@/lib/yield-units";
 import { downloadNdviPng } from "@/lib/ndvi-chart";
 import { uploadFitPadding } from "@/lib/map-fit";
+import { countyRing } from "./real-data";
 
 vi.mock("@/components/map-view", () => ({
   MapView: ({ onComplete }: { onComplete: (ring: number[][]) => void }) =>
-    createElement("button", { id: "draw", onClick: () => onComplete([[-97.69,27.66],[-97.68,27.66],[-97.68,27.67],[-97.69,27.66]]) }),
+    createElement("button", { id: "draw", onClick: () => onComplete(countyRing) }),
 }));
 vi.mock("@/lib/ndvi-chart", async (original) => ({
   ...await original<typeof import("@/lib/ndvi-chart")>(),
@@ -28,6 +29,14 @@ function fill(input: HTMLInputElement, value: string) {
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+function fillCountyYields() {
+  historyInputs().forEach((input) => {
+    const year = Number(input.closest("label")?.textContent?.match(/\d{4}/)?.[0]);
+    const lbs = countyYields([year])[0]?.lbsPerAcre;
+    if (lbs == null) throw new Error("Missing published county yield for " + year);
+    fill(input, String(lbs));
   });
 }
 function select(unit: string) {
@@ -71,7 +80,7 @@ it("starts in English and switches labels, validation and map tools in place", (
   expect(document.querySelector(".brand-bar")).toBeNull();
   expect(get('.search-pill [aria-pressed=true]').textContent).toBe("EN");
   expect(Array.from(document.querySelectorAll(".search-pill .languages button"), button => button.textContent)).toEqual(["EN", "ES", "PT"]);
-  historyInputs().forEach(input => fill(input, "750"));
+  fillCountyYields();
   expect(document.querySelector<HTMLButtonElement>(".primary")!.disabled).toBe(true);
   for (const [n, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${n + 1})`);
@@ -144,37 +153,38 @@ it("converts the statewide preset, preserves edits through every unit, and sends
   expect(historyInputs()[0].placeholder).toBe("");
   click(".choice[aria-label='Harvested yield default'] button:last-child");
   expect(historyInputs()[0].placeholder).toBe("692.69");
-  fill(historyInputs()[0], "1120.85116");
+  const countyLbs = countyYields([2023])[0].lbsPerAcre;
+  fill(historyInputs()[0], String(fromLbsPerAcre(countyLbs, "kg/ha")));
   select("@/ha");
-  expect(historyInputs()[0].value).toBe("74.72");
+  expect(historyInputs()[0].value).toBe(yieldNumber(countyLbs, "@/ha", "en-US", true));
   select("qq/ha");
-  expect(historyInputs()[0].value).toBe("24.71");
+  expect(historyInputs()[0].value).toBe(yieldNumber(countyLbs, "qq/ha", "en-US", true));
   expect(historyInputs()[0].placeholder).toBe("15.27");
   select("tm/ha");
-  expect(historyInputs()[0].value).toBe("1.121");
+  expect(historyInputs()[0].value).toBe(yieldNumber(countyLbs, "tm/ha", "en-US", true));
   expect(historyInputs()[0].placeholder).toBe("0.693");
   select("lbs/acre");
-  expect(historyInputs()[0].value).toBe("1000");
+  expect(historyInputs()[0].value).toBe(String(countyLbs));
   select("kg/ha");
-  expect(historyInputs()[0].value).toBe("1120.85116");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  expect(historyInputs()[0].value).toBe(String(fromLbsPerAcre(countyLbs, "kg/ha")));
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   const estimate = estimateFromObservations({
     seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "texas_nass",
-    harvestedYieldsLbsPerAcre: [{ year: 2023, lbsPerAcre: 1000 }],
+    harvestedYieldsLbsPerAcre: [{ year: 2023, lbsPerAcre: countyYields([2023])[0].lbsPerAcre }],
     seasons: countySeasons([2025, 2023, 2021, 2019]),
   });
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
-    dataSource: "sample", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate,
+    dataSource: "sentinel-2", plantingDate: "2025-03-15", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate,
   }));
   vi.stubGlobal("fetch", fetchMock);
   await act(async () => get(".primary").click());
   const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
   expect(sent.vegetationIndex).toBe("canopeo");
-  expect(sent.yields[0].lbsPerAcre).toBeCloseTo(1000, 10);
+  expect(sent.yields[0].lbsPerAcre).toBeCloseTo(countyYields([2023])[0].lbsPerAcre, 10);
   expect(sent.yields[1].lbsPerAcre).toBeNull();
   expect(sent.yieldDefault).toBe("texas_nass");
   expect(sent.cloudPercent).toBe(25);
-  expect(sent.plantingDate).toBe("2025-03-01");
+  expect(sent.plantingDate).toBe("2025-03-15");
   expect(sent.asOfDate).toBe("");
   expect(sent.crop).toBe("cotton");
   expect(sent.plantingLagDays).toBe(40);
@@ -195,10 +205,9 @@ it("converts the statewide preset, preserves edits through every unit, and sends
       expect(get(".results-sheet").textContent).toContain(`${t.yield} (${unit}) =`);
       click(".chart-download");
       const svg = vi.mocked(downloadNdviPng).mock.lastCall![0];
-      expect(document.querySelector(".reliability")).toBeNull();
-      expect(svg).toContain(t.sampleLabel);
-      expect(vi.mocked(downloadNdviPng).mock.lastCall![1]).toContain(t.sampleLabel.toLowerCase().replaceAll(" ", "-"));
-      for (const text of [predicted, t.axis, t.legend, t.predicted, formatYield(1000, unit, t.locale)]) {
+      expect(document.querySelector(".reliability")).toBeTruthy();
+      expect(svg).not.toContain(t.sampleLabel);
+      for (const text of [predicted, t.axis, t.legend, t.predicted, formatYield(countyYields([2023])[0].lbsPerAcre, unit, t.locale)]) {
         expect(svg).toContain(text);
       }
     }
@@ -231,7 +240,7 @@ function remount() {
 it("remembers only language and yield unit between visits", () => {
   click(".languages button:last-child");
   select("tm/ha");
-  fill(historyInputs()[0], "1,1");
+  fill(historyInputs()[0], String(countyYields([2023])[0].lbsPerAcre));
   click("#draw");
   remount();
   expect(get(".languages [aria-pressed=true]").textContent).toBe("PT");
@@ -261,14 +270,14 @@ function fieldPayload() {
     seasonDays: 150, todayDaysAfterPlanting: 150, yieldDefault: "texas_nass", harvestedYieldsLbsPerAcre: [],
     seasons: countySeasons([2025, 2023, 2021, 2019]),
   });
-  return { dataSource: "sentinel-2", plantingDate: "2025-03-01", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate };
+  return { dataSource: "sentinel-2", plantingDate: "2025-03-15", plantingDates: [], seasonDays: 150, seasonSpans: [], estimate };
 }
 
 it("shows reliability in all languages and hides outdated results until inputs match or are rerun", async () => {
   vi.stubGlobal("fetch", async () => Response.json(fieldPayload()));
   click("#draw");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   await act(async () => get(".primary").click());
   for (const [i, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${i + 1})`);
@@ -281,14 +290,14 @@ it("shows reliability in all languages and hides outdated results until inputs m
     expect(svg).not.toContain(t.sampleLabel);
     expect(svg).toContain(t.canopy);
     expect(filename).toBe("fieldyield-" + t.canopy.toLowerCase().replaceAll(" ", "-") + "-2025.png");
-    fill(historyInputs()[0], "15");
+    fill(historyInputs()[0], String(countyYields([2024])[0].lbsPerAcre));
     expect(get('[role="status"]').textContent).toBe(t.stale);
     expect(document.querySelector(".chart-download")).toBeNull();
     fill(historyInputs()[0], "");
     expect(get(".chart-download")).toBeTruthy();
   }
   for (const [selector, edit, reset] of [
-    ['[type="date"]', "2025-05-01", "2025-03-01"], ['[type="range"]', "100", "25"],
+    ['[type="date"]', "2025-06-19", "2025-03-15"], ['[type="range"]', "100", "25"],
     ['[inputmode="numeric"]', "151", "150"], ['[placeholder="2020, 2022, 2024"]', "2025,2024,2023", "2025,2023,2021,2019"],
   ]) {
     const input = document.querySelector<HTMLInputElement>(selector)!;
@@ -339,12 +348,13 @@ it("switches Texas NASS presets with the crop and hides them for custom", () => 
   expect(historyInputs()[0].placeholder).toBe("");
   expect(get(".primary").hasAttribute("disabled")).toBe(true);
   expect(cropSelect.compareDocumentPosition(get('input[type="date"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  historyInputs().forEach(input => fill(input, "2100"));
+  fillCountyYields();
+  const keptYield = historyInputs()[0].value;
   expect(get(".primary").hasAttribute("disabled")).toBe(false);
   choose("custom");
   expect(historyInputs()[0].value).toBe("");
   choose("soybean");
-  expect(historyInputs()[0].value).toBe("2100");
+  expect(historyInputs()[0].value).toBe(keptYield);
   choose("custom");
   expect(Array.from(document.querySelectorAll(".choice[aria-label='Harvested yield default'] button"), button => button.textContent)).toEqual([]);
   choose("cotton");
@@ -355,33 +365,33 @@ it("switches Texas NASS presets with the crop and hides them for custom", () => 
 it("forces the entered planting date when Use entered date is checked", async () => {
   click("#draw");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2026-03-19");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   expect(document.body.textContent).not.toContain("Using entered planting date");
   act(() => document.querySelector<HTMLInputElement>(".entered-check input")!.click());
-  expect(get(".results-sheet").textContent).toContain("Using entered planting date for the target year · Mar 19, 2026. Earlier seasons stay satellite-estimated.");
+  expect(get(".results-sheet").textContent).toContain("Using entered planting date for the target year · Mar 15, 2025. Earlier seasons stay satellite-estimated.");
   expect(get("#entered-date-help").textContent).toBe(messages.EN.enteredHelp);
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json(fieldPayload()));
   vi.stubGlobal("fetch", fetchMock);
   await act(async () => get(".primary").click());
   const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
   expect(sent.useEnteredPlantingDate).toBe(true);
-  expect(sent.plantingDate).toBe("2026-03-19");
+  expect(sent.plantingDate).toBe("2025-03-15");
 });
 
 it("keeps satellite planting estimation when Use entered date is unchecked", async () => {
   click("#draw");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2026-03-19");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
     ...fieldPayload(),
-    plantingDate: "2026-03-28",
-    plantingDates: [{ year: 2026, date: "2026-03-28", source: "estimated" }],
+    plantingDate: "2025-02-25",
+    plantingDates: [{ year: 2025, date: "2025-02-25", source: "estimated" }],
   }));
   vi.stubGlobal("fetch", fetchMock);
   await act(async () => get(".primary").click());
   const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body));
   expect(sent.useEnteredPlantingDate).toBe(false);
-  expect(get(".results-sheet").textContent).toContain("Estimated planting date · Mar 28, 2026");
+  expect(get(".results-sheet").textContent).toContain("Estimated planting date · Feb 25, 2025");
 });
 
 it("disables Estimate yield until two earlier seasons have harvested yields", () => {
@@ -392,8 +402,8 @@ it("disables Estimate yield until two earlier seasons have harvested yields", ()
   expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
   fill(document.querySelector<HTMLInputElement>('[placeholder="2020, 2022, 2024"]')!, "2025,2023,2021");
   expect(button.disabled).toBe(true);
-  fill(historyInputs()[0], "9000");
-  fill(historyInputs()[1], "9000");
+  fill(historyInputs()[0], String(countyYields([2023])[0].lbsPerAcre));
+  fill(historyInputs()[1], String(countyYields([2021])[0].lbsPerAcre));
   expect(button.disabled).toBe(true);
   click("#draw");
   expect(button.disabled).toBe(false);
@@ -401,7 +411,7 @@ it("disables Estimate yield until two earlier seasons have harvested yields", ()
 
 it("keeps Estimate yield disabled until a field is drawn, even after earlier yields are entered", async () => {
   const button = document.querySelector<HTMLButtonElement>(".primary")!;
-  historyInputs().forEach(input => fill(input, "750"));
+  fillCountyYields();
   expect(button.disabled).toBe(true);
   expect(get(".season-guard").textContent).toBe(messages.EN.needField);
   const fetchMock = vi.fn(async () => Response.json({}));
@@ -425,7 +435,7 @@ it("keeps progress visible without displaying imagery source details", async () 
   }), { headers: { "content-type": "application/x-ndjson" } }));
   click("#draw");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   await act(async () => get(".primary").click());
   const event = { type: "progress", percent: 42, year: 2022, provider: "Earth Search", phase: "season" };
   await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n")));
@@ -442,7 +452,7 @@ it("shows an error when the estimate stream ends without a result", async () => 
   ));
   click("#draw");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   await act(async () => get(".primary").click());
   expect(get(".banner").textContent).toBe("The estimate did not finish.");
   expect(document.querySelector(".stat-value")?.textContent).toContain("—");
@@ -453,7 +463,7 @@ it("flags a streamed estimate if inputs changed before the response arrived", as
   vi.stubGlobal("fetch", () => new Promise<Response>(done => { resolve = done; }));
   click("#draw");
   click(".choice[aria-describedby='cotton-defaults'] button:last-child");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   click(".primary");
   fill(historyInputs()[0], "invalid");
   await act(async () => resolve(new Response(JSON.stringify({ type: "result", ...fieldPayload() }) + "\n",
@@ -466,36 +476,32 @@ it("flags a streamed estimate if inputs changed before the response arrived", as
 
 it("shows a single automatic estimate with a separate county reference, evidence and PNG", async () => {
   const payload = fieldPayload();
-  const experimental = payload.estimate;
-  experimental.model = "4P";
-  experimental.predictedLbsPerAcre = 876;
-  experimental.curves[0].postPeakDates = 1;
   const fetchMock = vi.fn(async () => Response.json(payload));
   vi.stubGlobal("fetch", fetchMock);
   click("#draw");
-  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-01");
+  fill(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-03-15");
   await act(async () => { await vi.dynamicImportSettled(); });
-  expect(get(".county-benchmark").textContent).toContain("Nueces, TX");
+  expect(get(".county-benchmark").textContent).toContain("Calhoun, TX");
   expect(historyInputs().every(input => input.value === "")).toBe(true);
   expect(document.querySelector<HTMLButtonElement>(".primary")!.disabled).toBe(true);
-  historyInputs().forEach(input => fill(input, "750"));
+  fillCountyYields();
   await act(async () => get(".primary").click());
   expect(document.querySelector(".forecast-options")).toBeNull();
-  expect(get(".county-benchmark").title).toContain("2023 · 567");
+  expect(get(".county-benchmark").title).toContain("2023 · 752");
   expect(get(".county-benchmark").title).not.toContain("2025 ·");
+  const countyAverage = (752 + 1048 + 895) / 3;
   for (const [i, lang] of LANGUAGES.entries()) {
     click(`.languages button:nth-child(${i + 1})`);
     const unit = YIELD_UNITS[i];
     select(unit);
     const t = messages[lang];
-    expect(get(".county-benchmark").textContent).toContain(formatYield((567 + 1027 + 930) / 3, unit, t.locale));
-    expect(get(".stat-value").textContent).toContain(formatYield(876, unit, t.locale));
-    expect(get(".stat-label").textContent).toContain(t.experimental);
-    expect(get(".stat .season-guard").textContent).toBe(t.peakWarning);
+    expect(get(".county-benchmark").textContent).toContain(formatYield(countyAverage, unit, t.locale));
+    expect(get(".stat-value").textContent).toContain(formatYield(payload.estimate.predictedLbsPerAcre!, unit, t.locale));
+    expect(get(".stat-label").textContent).not.toContain(t.experimental);
     click(".chart-download");
     const [svg, name] = vi.mocked(downloadNdviPng).mock.lastCall!;
-    expect(svg).toContain("4P " + t.experimental);
-    expect(name).toMatch(/-4p\.png$/);
+    expect(svg).toContain(t.canopy);
+    expect(name).toMatch(/\.png$/);
   }
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });

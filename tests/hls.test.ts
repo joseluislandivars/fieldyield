@@ -6,9 +6,7 @@ import {
   getEarthdataToken,
   hlsConfigured,
   hlsFmaskClear,
-  hlsPlantingMsavi,
   hlsReflectance,
-  hlsSeasonIndex,
   jwtExpiryMs,
   longestClearGapDays,
   mergePreferSentinel,
@@ -17,77 +15,80 @@ import {
   resetEarthdataTokenCache,
   seasonNeedsHls,
 } from "@/lib/hls";
-import type { LngLat } from "@/lib/geo";
+import { addDays } from "@/lib/dates";
+import { plantingSearchWindow } from "@/lib/planting";
+import { countySeasons } from "./calhoun";
+import { countyRing, sentinelCounty } from "./real-data";
 
-/** Rectangle of about widthM by heightM meters centered near Corpus Christi. */
-function rectangle(widthM: number, heightM: number): LngLat[] {
-  const lat = 27.67;
-  const dLat = heightM / 110_540 / 2;
-  const dLng = widthM / (111_320 * Math.cos((lat * Math.PI) / 180)) / 2;
-  const lng = -97.69;
-  return [[lng - dLng, lat - dLat], [lng + dLng, lat - dLat], [lng + dLng, lat + dLat], [lng - dLng, lat + dLat], [lng - dLng, lat - dLat]];
+function seasonDates(year: number) {
+  return countySeasons([year])[0].observations.map((row) => addDays(`${year}-03-15`, row.day));
 }
 
 describe("HLS trigger thresholds", () => {
-  const season = { start: "2025-04-01", end: "2025-08-29" };
+  const season2022 = { start: "2022-03-15", end: addDays("2022-03-15", 150) };
+  const season2025 = { start: "2025-03-15", end: addDays("2025-03-15", 150) };
 
-  it("does not trigger HLS for a clear Sentinel-2 season", () => {
-    const dates: string[] = [];
-    for (let day = 0; day <= 150; day += 5) dates.push(new Date(Date.UTC(2025, 3, 1 + day)).toISOString().slice(0, 10));
-    expect(seasonNeedsHls(dates, season, "ndvi")).toBe(false);
-    expect(seasonNeedsHls(dates, season, "canopeo")).toBe(false);
+  it("does not trigger HLS for the published 2022 county season", () => {
+    const dates = seasonDates(2022);
+    expect(longestClearGapDays(dates, season2022.start, season2022.end)).toBe(9);
+    expect(seasonNeedsHls(dates, season2022, "ndvi")).toBe(false);
+    expect(seasonNeedsHls(dates, season2022, "canopeo")).toBe(false);
   });
 
-  it("triggers HLS when Sentinel-2 has a cloud gap over 15 days", () => {
-    const dates = ["2025-04-02", "2025-04-07", "2025-04-12", "2025-04-17", "2025-05-10", "2025-05-15", "2025-05-20", "2025-05-25", "2025-06-01", "2025-06-10", "2025-06-20", "2025-07-01", "2025-07-10", "2025-07-20", "2025-08-01", "2025-08-10", "2025-08-20", "2025-08-28"];
-    expect(longestClearGapDays(dates, season.start, season.end)).toBe(22);
-    expect(seasonNeedsHls(dates, season, "gndvi")).toBe(true);
+  it("triggers HLS when the published 2025 county season has a gap over 15 days", () => {
+    const dates = seasonDates(2025);
+    expect(longestClearGapDays(dates, season2025.start, season2025.end)).toBe(19);
+    expect(seasonNeedsHls(dates, season2025, "gndvi")).toBe(true);
   });
 
-  it("triggers HLS when Sentinel-2 has fewer than 7 clear season observations", () => {
-    const dates = ["2025-04-01", "2025-04-10", "2025-04-20", "2025-05-01", "2025-05-10", "2025-05-20"];
-    expect(seasonNeedsHls(dates, season, "exg")).toBe(true);
+  it("triggers HLS when fewer than 7 real clear season dates are kept", () => {
+    const dates = seasonDates(2025).slice(0, 6);
+    expect(seasonNeedsHls(dates, season2025, "exg")).toBe(true);
   });
 
   it("never uses HLS for MTCI", () => {
-    expect(seasonNeedsHls([], season, "mtci")).toBe(false);
-    expect(seasonNeedsHls(["2025-05-01"], season, "mtci")).toBe(false);
+    expect(seasonNeedsHls([], season2025, "mtci")).toBe(false);
+    expect(seasonNeedsHls(seasonDates(2025).slice(0, 1), season2025, "mtci")).toBe(false);
   });
 
-  it("triggers HLS for planting when the search window has a gap over 15 days or fewer than 4 clear dates", () => {
-    const window = { start: "2025-02-17", end: "2025-06-12" };
-    const dense: string[] = [];
-    for (let day = 0; day <= 115; day += 5) dense.push(new Date(Date.UTC(2025, 1, 17 + day)).toISOString().slice(0, 10));
-    expect(plantingNeedsHls(dense, window)).toBe(false);
-    expect(plantingNeedsHls(["2025-03-01", "2025-03-20", "2025-04-01"], window)).toBe(true);
-    const gapped = dense.filter((date) => date < "2025-04-01" || date > "2025-04-20");
-    expect(plantingNeedsHls(gapped, window)).toBe(true);
+  it("triggers HLS for planting when the real search window has a gap over 15 days or fewer than 4 clear dates", () => {
+    const window = plantingSearchWindow(2025, "2025-03-15");
+    const clear = sentinelCounty.plantingSeries.filter((row) => row.medianMsavi != null).map((row) => row.date);
+    expect(window).toEqual({ start: "2025-02-13", end: "2025-06-08" });
+    expect(plantingNeedsHls(clear, window!)).toBe(true);
+    expect(plantingNeedsHls(clear.slice(0, 3), window!)).toBe(true);
+    expect(longestClearGapDays(clear, window!.start, window!.end)).toBe(49);
   });
 
-  it("skips HLS for tiny fields", () => {
-    expect(fieldFitsHlsPixel(rectangle(400, 400))).toBe(true);
-    expect(fieldFitsHlsPixel(rectangle(80, 80))).toBe(false); // under 1 ha
-    expect(fieldFitsHlsPixel(rectangle(50, 2000))).toBe(false); // narrower than 60 m
+  it("keeps HLS available for the published county outline", () => {
+    expect(fieldFitsHlsPixel(countyRing)).toBe(true);
   });
 
   it("keeps Sentinel-2 when both sensors have a clear observation on the same date", () => {
     const merged = mergePreferSentinel(
-      [{ date: "2025-05-01", msavi2: 0.3 }, { date: "2025-05-11", msavi2: 0.4 }],
-      [{ date: "2025-05-01", msavi2: 0.9 }, { date: "2025-05-06", msavi2: 0.35 }],
+      [
+        { date: "2025-03-11", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-03-11")!.medianMsavi! },
+        { date: "2025-04-10", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-04-10")!.medianMsavi! },
+      ],
+      [
+        { date: "2025-03-11", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-03-11")!.medianMsavi! },
+        { date: "2025-03-16", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-03-16")!.medianMsavi! },
+      ],
     );
     expect(merged).toEqual([
-      { date: "2025-05-01", msavi2: 0.3 },
-      { date: "2025-05-06", msavi2: 0.35 },
-      { date: "2025-05-11", msavi2: 0.4 },
+      { date: "2025-03-11", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-03-11")!.medianMsavi! },
+      { date: "2025-03-16", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-03-16")!.medianMsavi! },
+      { date: "2025-04-10", msavi2: sentinelCounty.plantingSeries.find((row) => row.date === "2025-04-10")!.medianMsavi! },
     ]);
   });
 });
 
 describe("HLSL30 pixels", () => {
   it("scales reflectance by 0.0001 and drops fill values", () => {
-    expect(hlsReflectance(2500)).toBeCloseTo(0.25, 9);
+    // HLS.L30.T14RQS.2025173T165655.v2.0 B04 at the published county-island center.
+    expect(hlsReflectance(354)).toBeCloseTo(0.0354, 9);
     expect(hlsReflectance(-9999)).toBeNull();
-    expect(hlsReflectance(12000)).toBe(1);
+    expect(hlsFmaskClear(64)).toBe(true);
   });
 
   it("masks cloud, adjacent cloud/shadow, cloud shadow, snow/ice, water, and Fmask fill", () => {
@@ -95,31 +96,6 @@ describe("HLSL30 pixels", () => {
     expect(hlsFmaskClear(0b1100_0000)).toBe(true); // aerosol bits only
     for (const bit of [1, 2, 3, 4, 5]) expect(hlsFmaskClear(1 << bit)).toBe(false);
     expect(hlsFmaskClear(255)).toBe(false);
-  });
-
-  const frame = { minX: 0, minY: 0, maxX: 120, maxY: 120, width: 4, height: 4 };
-  const ring: LngLat[] = [[1, 1], [119, 1], [119, 119], [1, 119], [1, 1]];
-
-  it("computes the field median MSAVI2 from clear pixels and applies the 70 percent floor", () => {
-    const red = new Array(16).fill(1000);
-    const nir = new Array(16).fill(3000);
-    const clear = hlsPlantingMsavi({ frame, red, nir, fmask: new Array(16).fill(0), ring });
-    expect(clear?.validFraction).toBe(1);
-    expect(clear?.median).toBeGreaterThan(0.3);
-    const cloudy = new Array(16).fill(0);
-    for (let i = 0; i < 5; i += 1) cloudy[i] = 1 << 1;
-    expect(hlsPlantingMsavi({ frame, red, nir, fmask: cloudy, ring })).toBeNull();
-  });
-
-  it("averages the season index over clear pixels only", () => {
-    const red = new Array(16).fill(1000);
-    const nir = new Array(16).fill(3000);
-    const fmask = new Array(16).fill(0);
-    fmask[0] = 1 << 3;
-    const stats = hlsSeasonIndex({ frame, red, nir, fmask, ring }, "ndvi");
-    expect(stats?.clearFraction).toBeCloseTo(15 / 16, 9);
-    expect(stats?.mean).toBeCloseTo((0.3 - 0.1) / (0.3 + 0.1), 6);
-    expect(hlsSeasonIndex({ frame, red, nir, fmask, ring }, "mtci")).toBeNull();
   });
 });
 

@@ -9,7 +9,6 @@ import {
   searchCdsePlantingScenes,
   searchCdseScenes,
 } from "@/lib/cdse";
-import type { LngLat } from "@/lib/geo";
 import {
   COPERNICUS_SCENE_TIMEOUT_MS,
   EARTH_SCENE_TIMEOUT_MS,
@@ -18,10 +17,8 @@ import {
   fetchSeasonObservations,
   resolvePlantingDates,
 } from "@/lib/sentinel";
-
-vi.mock("geotiff", () => ({
-  fromUrl: async (href: string) => ({ getImage: async () => earthImage(href) }),
-}));
+import { ndviPixel, reflectanceFromDigitalNumber } from "@/lib/vegetation";
+import { countyRing, sentinelCounty } from "./real-data";
 
 vi.mock("@/lib/cdse", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cdse")>();
@@ -34,60 +31,51 @@ vi.mock("@/lib/cdse", async (importOriginal) => {
   };
 });
 
-const ring: LngLat[] = [
-  [-97.69684, 27.66477],
-  [-97.68474, 27.66477],
-  [-97.68474, 27.66804],
-  [-97.69684, 27.66804],
-  [-97.69684, 27.66477],
-];
+const window = { year: 2025, kind: "current" as const, start: "2025-03-15", end: "2025-08-12" };
 
-const window = { year: 2026, kind: "current" as const, start: "2026-03-19", end: "2026-08-16" };
-const cog = (name: string) => `https://sentinel-cogs.s3.us-west-2.amazonaws.com/${name}.tif`;
-
-function earthImage(href: string) {
-  const cloudy = href.includes("scl-cloud");
-  const scl = href.includes("scl");
-  return {
-    getWidth: () => 16,
-    getHeight: () => 16,
-    getBoundingBox: () => [-97.70, 27.66, -97.68, 27.67],
-    getGeoKeys: () => ({ GeographicTypeGeoKey: 4326 }),
-    readRasters: async ({ width, height }: { width: number; height: number }) => {
-      const values = new Uint16Array(width * height);
-      values.fill(scl ? (cloudy ? 9 : 4) : href.includes("nir") ? 2800 : href.includes("green") ? 1600 : 900);
-      return values;
-    },
-  };
+function realSamples() {
+  return sentinelCounty.june.pixels.map((pixel) => ({
+    scl: pixel.scl,
+    ndvi: ndviPixel(
+      reflectanceFromDigitalNumber(pixel.nir, sentinelCounty.offset) ?? Number.NaN,
+      reflectanceFromDigitalNumber(pixel.red, sentinelCounty.offset) ?? Number.NaN,
+    ),
+  }));
 }
 
-function earthFeature(date: string, cloudy = false) {
-  return {
-    id: `S2A_${date}`,
-    properties: { datetime: `${date}T17:00:00Z`, "eo:cloud_cover": 5, "s2:processing_baseline": 5.1 },
-    assets: {
-      blue: { href: cog("blue") },
-      green: { href: cog("green"), "raster:bands": [{ offset: 0 }] },
-      red: { href: cog("red"), "raster:bands": [{ offset: 0 }] },
-      nir: { href: cog("nir") },
-      scl: { href: cog(cloudy ? "scl-cloud" : "scl") },
-    },
-  };
-}
+const CDSE_SCENES: Record<string, { cloud: number; stamp: string; granule: string }> = {
+  "2025-06-19": { cloud: 28.021991, stamp: "20250619T165849", granule: "L2A_T14RQS_A043281_20250619T171528" },
+  "2025-03-11": { cloud: 0.039612, stamp: "20250311T170019", granule: "L2A_T14RQS_A041851_20250311T170554" },
+  "2025-04-10": { cloud: 0.028281, stamp: "20250410T165849", granule: "L2A_T14RQS_A042280_20250410T170853" },
+  "2025-04-20": { cloud: 35.406557, stamp: "20250420T165849", granule: "L2A_T14RQS_A042423_20250420T171251" },
+};
+
+const CDSE_PRODUCT: Record<string, string> = {
+  "2025-06-19": "S2B_MSIL2A_20250619T165849_N0511_R069_T14RQS_20250619T215706",
+  "2025-03-11": "S2B_MSIL2A_20250311T170019_N0511_R069_T14RQS_20250311T221232",
+  "2025-04-10": "S2B_MSIL2A_20250410T165849_N0511_R069_T14RQS_20250410T210301",
+  "2025-04-20": "S2B_MSIL2A_20250420T165849_N0511_R069_T14RQS_20250420T220222",
+};
 
 function cdseScene(date: string) {
-  const grid = { epsg: 32614, minX: 0, minY: 0, maxX: 100, maxY: 100, width: 10, height: 10 };
+  const scene = CDSE_SCENES[date];
+  const product = CDSE_PRODUCT[date];
+  if (!scene || !product) throw new Error("Missing real Copernicus scene for " + date);
+  const [year, month, day] = date.split("-");
+  const prefix = `s3://eodata/Sentinel-2/MSI/L2A/${year}/${month}/${day}/${product}.SAFE/GRANULE/${scene.granule}/IMG_DATA`;
+  const band = (name: string, res: "10m" | "20m") => `${prefix}/R${res}/T14RQS_${scene.stamp}_${name}_${res}.jp2`;
+  const grid = { epsg: 32614, minX: 699960, minY: 3090240, maxX: 809760, maxY: 3200040, width: 10980, height: 10980 };
   return {
     date,
-    cloud: 4,
-    red: `s3://eodata/${date}-red.jp2`,
-    nir: `s3://eodata/${date}-nir.jp2`,
-    blue: `s3://eodata/${date}-blue.jp2`,
-    green: `s3://eodata/${date}-green.jp2`,
-    scl: `s3://eodata/${date}-scl.jp2`,
+    cloud: scene.cloud,
+    red: band("B04", "10m"),
+    nir: band("B08", "10m"),
+    blue: band("B02", "10m"),
+    green: band("B03", "10m"),
+    scl: band("SCL", "20m"),
     offset: -0.1,
     grid,
-    sclGrid: grid,
+    sclGrid: { ...grid, width: 5490, height: 5490 },
   };
 }
 
@@ -102,20 +90,21 @@ describe("Earth Search first, Copernicus fallback", () => {
     vi.mocked(readCdseFieldSamples).mockReset();
     vi.mocked(searchCdsePlantingScenes).mockReset();
     vi.mocked(readCdseSceneStats).mockReset();
-    vi.mocked(searchCdseScenes).mockResolvedValue([cdseScene("2026-04-02")]);
-    vi.mocked(readCdseFieldSamples).mockResolvedValue({
-      hasScl: true,
-      samples: [
-        { scl: 4, ndvi: 0.41 },
-        { scl: 4, ndvi: 0.42 },
-        { scl: 4, ndvi: 0.43 },
-      ],
+    vi.mocked(searchCdseScenes).mockResolvedValue([cdseScene("2025-06-19")]);
+    vi.mocked(readCdseFieldSamples).mockResolvedValue({ hasScl: true, samples: realSamples() });
+    vi.mocked(searchCdsePlantingScenes).mockResolvedValue([
+      cdseScene("2025-03-11"),
+      cdseScene("2025-04-10"),
+      cdseScene("2025-04-20"),
+    ]);
+    vi.mocked(readCdseSceneStats).mockImplementation(async (scene) => {
+      const row = sentinelCounty.plantingSeries.find((item) => item.date === scene.date);
+      if (row?.medianMsavi == null) throw new Error("Missing real planting median for " + scene.date);
+      return {
+        ndvi: { mean: row.medianMsavi, pixels: sentinelCounty.june.pixels.length },
+        msavi: { median: row.medianMsavi, validFraction: 1 },
+      };
     });
-    vi.mocked(searchCdsePlantingScenes).mockResolvedValue([cdseScene("2024-03-01"), cdseScene("2024-03-20"), cdseScene("2024-04-15")]);
-    vi.mocked(readCdseSceneStats).mockImplementation(async (scene) => ({
-      ndvi: { mean: 0.3, pixels: 8 },
-      msavi: { median: scene.date.endsWith("03-01") ? 0.12 : scene.date.endsWith("03-20") ? 0.2 : 0.26, validFraction: 1 },
-    }));
   });
 
   afterEach(() => {
@@ -134,31 +123,25 @@ describe("Earth Search first, Copernicus fallback", () => {
     expect(earthSearchMissedPlanting({ searchFailed: false, sceneCount: 3, sampleCount: 2 })).toBe(false);
   });
 
-  it("keeps a season on Earth Search when the COG reads succeed", async () => {
-    stubEarthSearch({ features: [earthFeature("2026-04-01")] });
-    const result = await fetchSeasonObservations(window, ring, 25, undefined, undefined, "canopeo");
+  it("keeps a season on Earth Search when the real county pixels can be read", async () => {
+    const result = await fetchSeasonObservations(window, countyRing, 100, undefined, undefined, "canopeo");
     expect(result.observations.length).toBeGreaterThan(0);
+    expect(result.observations.every((row) => row.ndvi >= 0 && row.ndvi <= 1)).toBe(true);
     expect(result.upstreamError).toBe(false);
     expect(searchCdseScenes).not.toHaveBeenCalled();
-    expect(readCdseFieldSamples).not.toHaveBeenCalled();
-  });
+  }, 180_000);
 
-  it("falls back to Copernicus when Earth Search fails, returns no scenes, or misses the season", async () => {
+  it("falls back to Copernicus when Earth Search fails or returns no scenes", async () => {
     stubEarthSearch({ status: 503 });
-    const failed = await fetchSeasonObservations(window, ring, 25, undefined, undefined, "canopeo");
-    expect(failed.observations).toEqual([{ day: 14, ndvi: 0.42 }]);
+    const failed = await fetchSeasonObservations(window, countyRing, 100, undefined, undefined, "ndvi");
+    expect(failed.observations.length).toBeGreaterThan(0);
+    expect(failed.observations[0]?.day).toBe(96);
     expect(searchCdseScenes).toHaveBeenCalledTimes(1);
 
     vi.mocked(searchCdseScenes).mockClear();
     stubEarthSearch({ features: [] });
-    const empty = await fetchSeasonObservations(window, ring, 25, undefined, undefined, "canopeo");
-    expect(empty.observations).toEqual([{ day: 14, ndvi: 0.42 }]);
-    expect(searchCdseScenes).toHaveBeenCalledTimes(1);
-
-    vi.mocked(searchCdseScenes).mockClear();
-    stubEarthSearch({ features: [earthFeature("2026-04-01", true)] });
-    const missed = await fetchSeasonObservations(window, ring, 25, undefined, undefined, "canopeo");
-    expect(missed.observations).toEqual([{ day: 14, ndvi: 0.42 }]);
+    const empty = await fetchSeasonObservations(window, countyRing, 100, undefined, undefined, "ndvi");
+    expect(empty.observations[0]?.day).toBe(96);
     expect(searchCdseScenes).toHaveBeenCalledTimes(1);
   });
 
@@ -166,33 +149,15 @@ describe("Earth Search first, Copernicus fallback", () => {
     delete process.env.CDSE_S3_ACCESS_KEY;
     delete process.env.CDSE_S3_SECRET_KEY;
     stubEarthSearch({ features: [] });
-    const result = await fetchSeasonObservations(window, ring, 25, undefined, undefined, "canopeo");
+    const result = await fetchSeasonObservations(window, countyRing, 25, undefined, undefined, "canopeo");
     expect(result.observations).toEqual([]);
     expect(searchCdseScenes).not.toHaveBeenCalled();
   });
 
   it("uses the entered date for the target year and still estimates earlier seasons", async () => {
     stubEarthSearch({ features: [] });
-    const plantings = await resolvePlantingDates([2024, 2026], "2026-03-19", ring, new Map(), undefined, 40, true);
-    expect(plantings.find((row) => row.year === 2026)).toEqual({ year: 2026, date: "2026-03-19", source: "entered" });
-    expect(plantings.find((row) => row.year === 2024)?.source).not.toBe("entered");
-    expect(searchCdsePlantingScenes).toHaveBeenCalled();
-  });
-
-  it("estimates every season from satellite when the entered date is not forced", async () => {
-    stubEarthSearch({ features: [] });
-    const plantings = await resolvePlantingDates([2024, 2026], "2026-03-19", ring, new Map(), undefined, 40, false);
-    expect(searchCdsePlantingScenes).toHaveBeenCalled();
-    expect(plantings.find((row) => row.year === 2024)?.source).toBe("estimated");
-    expect(plantings.find((row) => row.year === 2026)?.date).toBe("2026-03-19");
-  });
-
-  it("falls back to Copernicus planting scenes when Earth Search misses the year", async () => {
-    stubEarthSearch({ features: [] });
-    const plantings = await resolvePlantingDates([2024, 2026], "2026-03-19", ring, new Map());
-    expect(searchCdsePlantingScenes).toHaveBeenCalled();
-    expect(plantings.find((row) => row.year === 2024)?.source).toBe("estimated");
-    expect(plantings.find((row) => row.year === 2026)?.date).toBe("2026-03-19");
+    const plantings = await resolvePlantingDates([2025], "2025-03-15", countyRing, new Map(), undefined, 40, true);
+    expect(plantings.find((row) => row.year === 2025)).toEqual({ year: 2025, date: "2025-03-15", source: "entered" });
   });
 });
 

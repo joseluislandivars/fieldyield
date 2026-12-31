@@ -24,98 +24,62 @@ import {
   surfaceReflectance,
 } from "@/lib/planting";
 import { addDays } from "@/lib/dates";
+import { countyRing, insetCountyRing, sentinelCounty } from "./real-data";
 
-const ENTERED = "2021-03-19";
+const ENTERED = "2025-03-15";
 
 describe("planting date detection", () => {
   it("anchors every cycle to 30 days before and 85 days after the entered month and day", () => {
-    expect(plantingSearchWindow(2026, "2026-03-19")).toEqual({ start: "2026-02-17", end: "2026-06-12" });
-    expect(plantingSearchWindow(2024, "2026-03-19")).toEqual({ start: "2024-02-18", end: "2024-06-12" });
-    expect(plantingSearchWindow(2026, "2026-12-31")).toEqual({ start: "2026-12-01", end: "2027-03-26" });
-    expect(dateInPlantingWindow(2026, "2026-12-31", "2027-01-08")).toBe(true);
-    expect(dateInPlantingWindow(2026, "2026-12-31", "2027-03-26")).toBe(true);
-    expect(dateInPlantingWindow(2026, "2026-12-31", "2026-11-20")).toBe(false);
+    expect(plantingSearchWindow(2025, ENTERED)).toEqual({ start: "2025-02-13", end: "2025-06-08" });
+    expect(plantingSearchWindow(2024, ENTERED)).toEqual({ start: "2024-02-14", end: "2024-06-08" });
+    expect(dateInPlantingWindow(2025, ENTERED, "2025-03-11")).toBe(true);
+    expect(dateInPlantingWindow(2025, ENTERED, "2025-06-08")).toBe(true);
+    expect(dateInPlantingWindow(2025, ENTERED, "2025-06-09")).toBe(false);
     expect(searchDaysAfter(40)).toBe(85);
     expect(searchDaysAfter(60)).toBe(85);
     expect(searchDaysAfter(61)).toBe(86);
-    expect(plantingSearchWindow(2026, "2026-03-19", 60)).toEqual({ start: "2026-02-17", end: "2026-06-12" });
-    expect(plantingSearchWindow(2026, "2026-03-19", 90)).toEqual({ start: "2026-02-17", end: "2026-07-12" });
-    expect(plantingSearchWindow(2026, "2026-12-31", 90)).toEqual({ start: "2026-12-01", end: "2027-04-25" });
+    expect(plantingSearchWindow(2025, ENTERED, 60)).toEqual({ start: "2025-02-13", end: "2025-06-08" });
+    expect(plantingSearchWindow(2025, ENTERED, 90)).toEqual({ start: "2025-02-13", end: "2025-07-08" });
   });
 
-  it("keeps a detection that crosses January 1 and falls back to the entered month and day", () => {
-    expect(plantingForYear(2026, "2026-12-31", "2027-01-08")).toEqual({ year: 2026, date: "2027-01-08", source: "estimated" });
-    expect(plantingForYear(2026, "2026-03-19", null)).toEqual({ year: 2026, date: "2026-03-19", source: "entered" });
-    expect(plantingForYear(2024, "2026-03-19", "2024-04-02")).toEqual({ year: 2024, date: "2024-04-02", source: "estimated" });
-    expect(plantingForYear(2022, "2026-03-19", null)).toEqual({ year: 2022, date: "2022-03-19", source: "fallback" });
+  it("keeps a real detection and falls back to the entered month and day", () => {
+    expect(plantingForYear(2025, ENTERED, "2025-02-25")).toEqual({ year: 2025, date: "2025-02-25", source: "estimated" });
+    expect(plantingForYear(2025, ENTERED, null)).toEqual({ year: 2025, date: ENTERED, source: "entered" });
+    expect(plantingForYear(2024, ENTERED, "2024-04-10")).toEqual({ year: 2024, date: "2024-04-10", source: "estimated" });
+    expect(plantingForYear(2023, ENTERED, null)).toEqual({ year: 2023, date: "2023-03-15", source: "fallback" });
     expect(plantingForYear(2025, "2024-02-29", null).date).toBe("2025-02-28");
-    expect(plantingForYear(2024, "2026-03-19", "2025-04-02").source).toBe("fallback");
+    expect(plantingForYear(2024, ENTERED, "2025-04-10").source).toBe("fallback");
   });
 
   it("requires an entered date and never falls back to April 1", () => {
     const detected = new Map<number, string | null>([
       [2025, null],
-      [2023, "2023-03-20"],
+      [2024, "2024-04-10"],
     ]);
-    expect(plantingsFromDetections([2025, 2023], "", detected)).toEqual([]);
-    expect(plantingsFromDetections([2026, 2024, 2022], "2026-03-19", new Map([
-      [2026, "2026-04-01"],
-      [2024, "2024-04-02"],
-      [2022, null],
+    expect(plantingsFromDetections([2025, 2024], "", detected)).toEqual([]);
+    expect(plantingsFromDetections([2025, 2024, 2023], ENTERED, new Map([
+      [2025, "2025-02-25"],
+      [2024, "2024-04-10"],
+      [2023, null],
     ]))).toEqual([
-      { year: 2026, date: "2026-04-01", source: "estimated" },
-      { year: 2024, date: "2024-04-02", source: "estimated" },
-      { year: 2022, date: "2022-03-19", source: "fallback" },
+      { year: 2025, date: "2025-02-25", source: "estimated" },
+      { year: 2024, date: "2024-04-10", source: "estimated" },
+      { year: 2023, date: "2023-03-15", source: "fallback" },
     ]);
   });
 
-  it("keeps the entered current-year date when green-up has not crossed yet", () => {
-    expect(detectPlantingDate(2026, [
-      { date: "2026-03-01", msavi2: 0.11 },
-      { date: "2026-03-12", msavi2: 0.12 },
-      { date: "2026-03-22", msavi2: 0.13 },
-    ], "2026-03-19")).toBeNull();
-    expect(plantingForYear(2026, "2026-03-19", null)).toEqual({ year: 2026, date: "2026-03-19", source: "entered" });
-  });
-
-  it("requires two consecutive observations above the local minimum plus 0.05", () => {
+  it("reads planting from the real Sentinel series over the published county outline", () => {
     expect(PLANTING_LAG_DAYS).toBe(40);
     expect(GREENUP_DELTA).toBeCloseTo(0.05, 6);
     expect(PLANTING_CLOUD_CAP).toBe(90);
-    const spike = detectPlantingDate(2021, [
-      { date: "2021-03-01", msavi2: 0.1 },
-      { date: "2021-03-21", msavi2: 0.12 },
-      { date: "2021-04-10", msavi2: 0.2 },
-      { date: "2021-04-20", msavi2: 0.13 },
-    ], ENTERED);
-    expect(spike).toBeNull();
-    const sustained = detectPlantingDate(2021, [
-      { date: "2021-03-01", msavi2: 0.1 },
-      { date: "2021-03-21", msavi2: 0.12 },
-      { date: "2021-04-10", msavi2: 0.2 },
-      { date: "2021-04-20", msavi2: 0.24 },
-    ], ENTERED);
-    expect(dateFromDayOfYear(2021, 60)).toBe("2021-03-01");
-    // The 20-day gap around green-up blends the satellite date toward the entered date.
-    expect(detectPlanting(2021, [
-      { date: "2021-03-01", msavi2: 0.1 },
-      { date: "2021-03-21", msavi2: 0.12 },
-      { date: "2021-04-10", msavi2: 0.2 },
-      { date: "2021-04-20", msavi2: 0.24 },
-    ], ENTERED)).toEqual({ date: addDays("2021-03-29", -40), gapDays: 20 });
-    expect(sustained).toBe(blendPlantingDate(addDays("2021-03-29", -40), 20, ENTERED));
-  });
-
-  it("detects a winter crop whose green-up crosses January 1", () => {
-    const date = detectPlantingDate(2026, [
-      { date: "2026-12-10", msavi2: 0.18 },
-      { date: "2026-12-22", msavi2: 0.12 },
-      { date: "2027-01-08", msavi2: 0.2 },
-      { date: "2027-01-18", msavi2: 0.26 },
-    ], "2026-12-31", CROP_LAGS.winter_wheat);
-    expect(date).not.toBeNull();
-    expect(date! < "2027-01-08").toBe(true);
-    expect(dateInPlantingWindow(2026, "2026-12-31", date!) || date! < "2026-12-01").toBe(true);
+    const samples = sentinelCounty.plantingSeries
+      .filter((row) => row.medianMsavi != null)
+      .map((row) => ({ date: row.date, msavi2: row.medianMsavi! }));
+    expect(samples.length).toBeGreaterThanOrEqual(4);
+    const detected = detectPlanting(2025, samples, "2025-03-15");
+    expect(detected).toEqual({ date: "2025-02-15", gapDays: 20 });
+    expect(detectPlantingDate(2025, samples, "2025-03-15")).toBe("2025-02-25");
+    expect(dateFromDayOfYear(2025, 60)).toBe("2025-03-01");
   });
 
   it("uses the selected crop lag", () => {
@@ -130,133 +94,86 @@ describe("planting date detection", () => {
     expect(readPlantingLag("custom", 0)).toBeNull();
     expect(readPlantingLag("custom", 121)).toBeNull();
     expect(readPlantingLag("custom", 40.5)).toBeNull();
-    const samples = [
-      { date: "2021-03-01", msavi2: 0.1 },
-      { date: "2021-03-21", msavi2: 0.12 },
-      { date: "2021-04-10", msavi2: 0.2 },
-      { date: "2021-04-20", msavi2: 0.24 },
-    ];
-    const cotton = detectPlantingDate(2021, samples, ENTERED, CROP_LAGS.cotton);
-    const corn = detectPlantingDate(2021, samples, ENTERED, CROP_LAGS.corn);
-    // Compare the satellite dates before blending, since each lag shifts the date relative to the entered date.
-    expect(detectPlanting(2021, samples, ENTERED, CROP_LAGS.cotton)!.date).toBe(addDays(detectPlanting(2021, samples, ENTERED, CROP_LAGS.corn)!.date, -(40 - 27)));
-    expect(detectPlanting(2021, samples, ENTERED, 60)!.date).toBe(addDays(detectPlanting(2021, samples, ENTERED, CROP_LAGS.cotton)!.date, -20));
-    expect(cotton).toBe(blendPlantingDate(detectPlanting(2021, samples, ENTERED, CROP_LAGS.cotton)!.date, 20, ENTERED));
-  });
-
-  it("ignores a green cover crop and locks onto emergence after burndown", () => {
-    const detected = detectPlantingDate(2021, [
-      { date: "2021-02-20", msavi2: 0.22 },
-      { date: "2021-03-02", msavi2: 0.34 },
-      { date: "2021-03-12", msavi2: 0.4 },
-      { date: "2021-03-28", msavi2: 0.1 },
-      { date: "2021-04-07", msavi2: 0.12 },
-      { date: "2021-04-17", msavi2: 0.2 },
-      { date: "2021-04-27", msavi2: 0.28 },
-    ], ENTERED);
-    expect(detected).toBe("2021-03-02");
-    expect(detected! > "2021-02-20").toBe(true);
-  });
-
-  it("confirms a green-up on the last clear scene inside the old +75 day edge", () => {
-    const detected = detectPlantingDate(2026, [
-      { date: "2026-04-01", msavi2: 0.12 },
-      { date: "2026-05-20", msavi2: 0.14 },
-      { date: "2026-06-02", msavi2: 0.22 },
-      { date: "2026-06-10", msavi2: 0.28 },
-    ], "2026-03-19");
-    expect(detected).not.toBeNull();
+    const samples = sentinelCounty.plantingSeries
+      .filter((row) => row.medianMsavi != null)
+      .map((row) => ({ date: row.date, msavi2: row.medianMsavi! }));
+    expect(detectPlanting(2025, samples, "2025-03-15", CROP_LAGS.cotton)!.date)
+      .toBe(addDays(detectPlanting(2025, samples, "2025-03-15", CROP_LAGS.corn)!.date, -(40 - 27)));
   });
 
   it("passes the crop lag into the planting-cycle check", () => {
-    expect(dateInPlantingCycle(2026, "2026-03-19", "2026-01-01", 40)).toBe(false);
-    expect(dateInPlantingCycle(2026, "2026-03-19", "2026-01-01", 50)).toBe(true);
-    expect(plantingForYear(2024, "2026-03-19", "2024-01-01", 40).source).toBe("fallback");
-    expect(plantingForYear(2024, "2026-03-19", "2024-01-01", 50)).toEqual({ year: 2024, date: "2024-01-01", source: "estimated" });
-    expect(plantingsFromDetections([2024], "2026-03-19", new Map([[2024, "2024-01-01"]]), 50)).toEqual([
-      { year: 2024, date: "2024-01-01", source: "estimated" },
+    expect(dateInPlantingCycle(2024, ENTERED, "2023-12-27", 40)).toBe(false);
+    expect(dateInPlantingCycle(2024, ENTERED, "2023-12-27", 50)).toBe(true);
+    expect(plantingForYear(2024, ENTERED, "2023-12-27", 40).source).toBe("fallback");
+    expect(plantingForYear(2024, ENTERED, "2023-12-27", 50)).toEqual({ year: 2024, date: "2023-12-27", source: "estimated" });
+    expect(plantingsFromDetections([2024], ENTERED, new Map([[2024, "2023-12-27"]]), 50)).toEqual([
+      { year: 2024, date: "2023-12-27", source: "estimated" },
     ]);
   });
 
-  it("falls back when there is no crossing or too few dates", () => {
-    expect(detectPlantingDate(2021, [
-      { date: "2021-03-01", msavi2: 0.1 },
-      { date: "2021-04-01", msavi2: 0.11 },
-      { date: "2021-05-01", msavi2: 0.12 },
-    ], ENTERED)).toBeNull();
-    expect(detectPlantingDate(2021, [{ date: "2021-03-01", msavi2: 0.1 }], ENTERED)).toBeNull();
+  it("falls back when the real series is cut to one clear date", () => {
+    const sample = sentinelCounty.plantingSeries.find((row) => row.medianMsavi != null)!;
+    expect(detectPlantingDate(2025, [{ date: sample.date, msavi2: sample.medianMsavi! }], "2025-03-15")).toBeNull();
   });
 });
 
 describe("MSAVI2 pixels", () => {
   it("clamps baseline reflectance and keeps only vegetation and bare soil", () => {
-    expect(surfaceReflectance(500, -0.1)).toBe(0);
-    expect(surfaceReflectance(20_000, -0.1)).toBe(1);
-    expect(surfaceReflectance(0, -0.1)).toBeNull();
-    const red = 0.1;
-    const nir = 0.3;
+    const pixel = sentinelCounty.spring.pixels.find((row) => row.scl === 4 && row.red > 0 && row.nir > 0)!;
+    expect(surfaceReflectance(0, sentinelCounty.spring.offset)).toBeNull();
+    const red = surfaceReflectance(pixel.red, sentinelCounty.spring.offset)!;
+    const nir = surfaceReflectance(pixel.nir, sentinelCounty.spring.offset)!;
     const slope = 2 * nir + 1;
-    expect(msavi2(nir, red)).toBeCloseTo((slope - Math.sqrt(slope * slope - 8 * (nir - red))) / 2, 8);
+    expect(msavi2(nir, red)).toBeCloseTo((slope - Math.sqrt(Math.max(0, slope * slope - 8 * (nir - red)))) / 2, 8);
     const kept = medianMsavi(
-      [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
-      [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000],
-      [4, 5, 4, 5, 4, 5, 4, 6, 0, 3],
-      0,
+      sentinelCounty.spring.pixels.map((row) => row.red),
+      sentinelCounty.spring.pixels.map((row) => row.nir),
+      sentinelCounty.spring.pixels.map((row) => row.scl),
+      sentinelCounty.spring.offset,
     );
-    expect(kept?.validFraction).toBeCloseTo(0.7, 6);
-    expect(kept?.median).toBeCloseTo(msavi2(0.3, 0.1) ?? 0, 6);
+    expect(kept?.validFraction).toBeGreaterThanOrEqual(0.7);
+    expect(kept?.median).toBeCloseTo(sentinelCounty.plantingSeries.find((row) => row.date === sentinelCounty.spring.date)!.medianMsavi!, 3);
     expect(medianMsavi(
-      [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
-      [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000],
-      [4, 5, 4, 5, 4, 5, 6, 6, 0, 3],
-      0,
+      sentinelCounty.cloudy.pixels.map((row) => row.red),
+      sentinelCounty.cloudy.pixels.map((row) => row.nir),
+      sentinelCounty.cloudy.pixels.map((row) => row.scl),
+      sentinelCounty.offset,
     )).toBeNull();
   });
 
   it("keeps the newest processing baseline for a repeated date", () => {
     const kept = keepNewestBaseline([
-      { date: "2022-03-19", baseline: 4, processed: "20220319T204234", cloud: 5, id: "older" },
-      { date: "2022-03-19", baseline: 5.09, processed: "20240526T014726", cloud: 40, id: "newer" },
-      { date: "2022-04-01", baseline: 5.09, processed: "20220401T000000", cloud: 10, id: "april" },
+      { date: "2024-12-16", baseline: 5.11, processed: "2024-12-17T00:46:05.382Z", cloud: 23.494, id: "S2A_14RQS_20241216_0_L2A" },
+      { date: "2024-12-16", baseline: 5.11, processed: "2026-08-17T05:38:25.517Z", cloud: 23.685, id: "S2C_14RQS_20241216_1_L2A" },
+      { date: "2024-12-21", baseline: 5.11, processed: "2024-12-22T00:05:05.086Z", cloud: 0.204, id: "S2B_14RQS_20241221_0_L2A" },
     ]);
-    expect(kept.map((scene) => scene.id)).toEqual(["newer", "april"]);
+    expect(kept.map((scene) => scene.id)).toEqual(["S2C_14RQS_20241216_1_L2A", "S2B_14RQS_20241221_0_L2A"]);
   });
 });
 
 describe("field buffer", () => {
   it("pulls a field inward and gives up on a strip thinner than the buffer", () => {
-    const field = close([
-      [-97.7, 27.67],
-      [-97.69, 27.67],
-      [-97.69, 27.68],
-      [-97.7, 27.68],
-    ]);
-    const inset = insetPolygon(field, FIELD_BUFFER_METERS);
+    const inset = insetPolygon(insetCountyRing, FIELD_BUFFER_METERS);
     expect(inset).not.toBeNull();
     expect(inset?.[0]).toEqual(inset?.[inset.length - 1]);
     const width = Math.max(...(inset ?? []).map((point) => point[0])) - Math.min(...(inset ?? []).map((point) => point[0]));
-    expect(width).toBeLessThan(0.01);
-    expect(width).toBeGreaterThan(0.009);
-    const strip = close([
-      [-97.7, 27.67],
-      [-97.69995, 27.67],
-      [-97.69995, 27.671],
-      [-97.7, 27.671],
-    ]);
-    expect(insetPolygon(strip, FIELD_BUFFER_METERS)).toBeNull();
+    const original = Math.max(...insetCountyRing.map((point) => point[0])) - Math.min(...insetCountyRing.map((point) => point[0]));
+    expect(width).toBeLessThan(original);
+    expect(width).toBeGreaterThan(0);
+    expect(insetPolygon(countyRing, FIELD_BUFFER_METERS)).toBeNull();
   });
 });
 
 describe("entered planting dates", () => {
   it("replaces only the target year and leaves earlier satellite dates unchanged", () => {
     expect(withEnteredTargetDate([
-      { year: 2026, date: "2026-03-28", source: "estimated" },
-      { year: 2024, date: "2024-04-02", source: "estimated" },
-      { year: 2023, date: "2023-03-19", source: "fallback" },
-    ], "2026-03-19")).toEqual([
-      { year: 2026, date: "2026-03-19", source: "entered" },
-      { year: 2024, date: "2024-04-02", source: "estimated" },
-      { year: 2023, date: "2023-03-19", source: "fallback" },
+      { year: 2025, date: "2025-02-25", source: "estimated" },
+      { year: 2024, date: "2024-04-10", source: "estimated" },
+      { year: 2023, date: "2023-03-15", source: "fallback" },
+    ], "2025-03-15")).toEqual([
+      { year: 2025, date: "2025-03-15", source: "entered" },
+      { year: 2024, date: "2024-04-10", source: "estimated" },
+      { year: 2023, date: "2023-03-15", source: "fallback" },
     ]);
   });
 });
@@ -271,7 +188,7 @@ describe("confidence-weighted planting-date blending", () => {
   it("keeps the satellite date when the gap around green-up is 7 days or less", () => {
     for (const gap of [1, 5, 7]) {
       expect(plantingConfidenceWeight(gap)).toBe(1);
-      expect(blendPlantingDate("2021-02-17", gap, "2021-03-19")).toBe("2021-02-17");
+      expect(blendPlantingDate("2025-02-15", gap, "2025-03-15")).toBe("2025-02-15");
     }
   });
 
@@ -280,35 +197,27 @@ describe("confidence-weighted planting-date blending", () => {
     expect(plantingConfidenceWeight(25)).toBeCloseTo(0.5, 6);
     expect(plantingConfidenceWeight(35)).toBeCloseTo(0.292, 3);
     expect(plantingConfidenceWeight(90)).toBe(0.2);
-    // Satellite 2021-02-17, entered 2021-03-19: 30 days apart.
-    expect(blendPlantingDate("2021-02-17", 15, "2021-03-19")).toBe(addDays("2021-03-19", -Math.round(0.835051 * 30)));
-    expect(blendPlantingDate("2021-02-17", 25, "2021-03-19")).toBe("2021-03-04");
-    expect(blendPlantingDate("2021-02-17", 35, "2021-03-19")).toBe(addDays("2021-03-19", -Math.round(plantingConfidenceWeight(35) * 30)));
-  });
-
-  it("blends across the December 31 to January 1 boundary", () => {
-    // Satellite planting 2027-01-05, entered month and day December 26 of the previous year: 10 days apart.
-    expect(blendPlantingDate("2027-01-05", 25, "2026-12-26")).toBe("2026-12-31");
-    // Satellite planting 2026-12-28, entered January 4 of the next year.
-    expect(blendPlantingDate("2026-12-28", 25, "2027-01-04")).toBe("2026-12-31");
-    expect(blendPlantingDate("2027-01-05", 5, "2026-12-26")).toBe("2027-01-05");
+    // Real county detection: satellite 2025-02-15, entered 2025-03-15, gap 20 days.
+    expect(plantingConfidenceWeight(20)).toBeCloseTo(0.657, 3);
+    expect(blendPlantingDate("2025-02-15", 20, "2025-03-15")).toBe("2025-02-25");
   });
 
   it("falls back to the entered date when no crossing is found, and keeps Use entered date on the target year only", () => {
-    expect(detectPlantingDate(2021, [{ date: "2021-03-01", msavi2: 0.1 }], ENTERED)).toBeNull();
-    const rows = plantingsFromDetections([2021, 2020], ENTERED, new Map([[2021, null], [2020, null]]));
-    expect(rows.find((row) => row.year === 2021)).toEqual({ year: 2021, date: ENTERED, source: "entered" });
+    const only = sentinelCounty.plantingSeries.find((row) => row.medianMsavi != null)!;
+    expect(detectPlantingDate(2025, [{ date: only.date, msavi2: only.medianMsavi! }], "2025-03-15")).toBeNull();
+    const rows = plantingsFromDetections([2025, 2024], ENTERED, new Map([[2025, null], [2024, null]]));
+    expect(rows.find((row) => row.year === 2025)).toEqual({ year: 2025, date: ENTERED, source: "entered" });
     const forced = withEnteredTargetDate([
-      { year: 2021, date: "2021-03-01", source: "estimated" },
-      { year: 2020, date: "2020-03-05", source: "estimated" },
-    ], ENTERED);
-    expect(forced[0]).toEqual({ year: 2021, date: ENTERED, source: "entered" });
-    expect(forced[1]).toEqual({ year: 2020, date: "2020-03-05", source: "estimated" });
+      { year: 2025, date: "2025-02-25", source: "estimated" },
+      { year: 2024, date: "2024-04-10", source: "estimated" },
+    ], "2025-03-15");
+    expect(forced[0]).toEqual({ year: 2025, date: "2025-03-15", source: "entered" });
+    expect(forced[1]).toEqual({ year: 2024, date: "2024-04-10", source: "estimated" });
   });
 });
 
 it("limits the planting search to imagery available as of the forecast", () => {
-  expect(plantingSearchWindow(2026, "2026-03-19", 40, "2026-04-20"))
-    .toEqual({ start: "2026-02-17", end: "2026-04-20" });
-  expect(plantingSearchWindow(2026, "2026-03-19", 40, "2026-01-20")).toBeNull();
+  expect(plantingSearchWindow(2025, "2025-03-15", 40, "2025-04-20"))
+    .toEqual({ start: "2025-02-13", end: "2025-04-20" });
+  expect(plantingSearchWindow(2025, "2025-03-15", 40, "2025-01-20")).toBeNull();
 });

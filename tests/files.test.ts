@@ -1,28 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { fieldFromGeoJSONText } from "@/lib/files";
+import { countyRing, smallerCountyRing } from "./real-data";
 
 describe("uploaded field boundary", () => {
   it("uses a GeoJSON polygon as the field outline", () => {
     const parsed = fieldFromGeoJSONText(
       JSON.stringify({
         type: "Feature",
-        properties: { name: "North field" },
-        geometry: {
-          type: "Polygon",
-          coordinates: [
-            [
-              [-97.76, 27.68],
-              [-97.74, 27.68],
-              [-97.74, 27.7],
-              [-97.76, 27.7],
-              [-97.76, 27.68],
-            ],
-          ],
-        },
+        properties: { name: "County outline" },
+        geometry: { type: "Polygon", coordinates: [countyRing] },
       }),
     );
-    expect(parsed.name).toBe("North field");
-    expect(parsed.ring[0]).toEqual([-97.76, 27.68]);
+    expect(parsed.name).toBe("County outline");
+    expect(parsed.ring[0]).toEqual(countyRing[0]);
     expect(parsed.ring.length).toBeGreaterThanOrEqual(4);
     expect(parsed.warning).toBeNull();
   });
@@ -35,39 +25,17 @@ describe("uploaded field boundary", () => {
           {
             type: "Feature",
             properties: {},
-            geometry: {
-              type: "Polygon",
-              coordinates: [
-                [
-                  [-97.751, 27.681],
-                  [-97.75, 27.681],
-                  [-97.75, 27.682],
-                  [-97.751, 27.682],
-                  [-97.751, 27.681],
-                ],
-              ],
-            },
+            geometry: { type: "Polygon", coordinates: [smallerCountyRing] },
           },
           {
             type: "Feature",
-            properties: { name: "Large" },
-            geometry: {
-              type: "Polygon",
-              coordinates: [
-                [
-                  [-97.78, 27.66],
-                  [-97.74, 27.66],
-                  [-97.74, 27.7],
-                  [-97.78, 27.7],
-                  [-97.78, 27.66],
-                ],
-              ],
-            },
+            properties: { name: "County outline" },
+            geometry: { type: "Polygon", coordinates: [countyRing] },
           },
         ],
       }),
     );
-    expect(parsed.ring[0]?.[0]).toBeCloseTo(-97.78, 4);
+    expect(parsed.ring[0]).toEqual(countyRing[0]);
     expect(parsed.warning).toMatch(/largest polygon/);
   });
 });

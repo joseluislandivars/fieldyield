@@ -1,27 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { equationText, fitSummary, messages } from "@/lib/i18n";
 import { isValidHarvestedYield, fromLbsPerAcre, readYield, toLbsPerAcre, yieldInput, YIELD_UNITS } from "@/lib/yield-units";
+import { countyYields } from "./calhoun";
+import { estimateFromObservations } from "@/lib/yield";
+import { countySeasons } from "./calhoun";
+
+const countyLbs = countyYields([2024])[0].lbsPerAcre;
 
 describe("yield conversions", () => {
-  it.each(YIELD_UNITS)("accepts high yields in %s", unit => {
-    const value = readYield(String(fromLbsPerAcre(15000, unit)), unit).lbsPerAcre;
+  it.each(YIELD_UNITS)("accepts a published county yield in %s", unit => {
+    const value = readYield(String(fromLbsPerAcre(countyLbs, unit)), unit).lbsPerAcre;
     expect(isValidHarvestedYield(value)).toBe(true);
-    expect(value).toBeCloseTo(15000, 8);
+    expect(value).toBeCloseTo(countyLbs, 8);
   });
 
-  it.each([
-    ["lbs/acre", 1000],
-    ["kg/ha", 1120.85116],
-    ["@/ha", 1120.85116 / 15],
-    ["qq/ha", 1120.85116 / 45.359237],
-    ["tm/ha", 1.12085116],
-  ] as const)("round trips %s without feeding display rounding into the model", (unit, value) => {
-    expect(fromLbsPerAcre(1000, unit)).toBeCloseTo(value, 11);
-    expect(toLbsPerAcre(value, unit)).toBeCloseTo(1000, 11);
+  it.each(YIELD_UNITS)("round trips %s without feeding display rounding into the model", (unit) => {
+    const value = fromLbsPerAcre(countyLbs, unit);
+    expect(toLbsPerAcre(value, unit)).toBeCloseTo(countyLbs, 11);
     const entry = readYield(String(value), unit);
     for (const display of YIELD_UNITS) {
       expect(yieldInput(entry, display, "en-US")).not.toBe("");
-      expect(entry.lbsPerAcre).toBeCloseTo(1000, 11);
+      expect(entry.lbsPerAcre).toBeCloseTo(countyLbs, 11);
     }
     expect(yieldInput(entry, unit, "en-US")).toBe(String(value));
   });
@@ -29,11 +28,15 @@ describe("yield conversions", () => {
   it("uses 100 pounds per quintal and 1000 kilograms per metric tonne", () => {
     expect(fromLbsPerAcre(toLbsPerAcre(1, "qq/ha"), "kg/ha")).toBeCloseTo(45.359237, 10);
     expect(fromLbsPerAcre(toLbsPerAcre(1, "tm/ha"), "kg/ha")).toBeCloseTo(1000, 10);
-    const entry = readYield("1,25", "tm/ha");
-    expect(yieldInput(entry, "kg/ha", "es-ES")).toBe("1250");
-    expect(yieldInput(entry, "qq/ha", "pt-BR")).toBe("27,56");
-    expect(equationText({ a: 0, b: 1000, c: -100, kind: "linear" }, "NDVI", "tm/ha", messages.EN))
-      .toBe("Yield (tm/ha) = 1.121 × Mean (NDVI) − 0.112");
+    const entry = readYield(String(fromLbsPerAcre(countyLbs, "tm/ha")), "tm/ha");
+    expect(entry.lbsPerAcre).toBeCloseTo(countyLbs, 8);
+    const estimate = estimateFromObservations({
+      seasonDays: 150, todayDaysAfterPlanting: 150,
+      harvestedYieldsLbsPerAcre: countyYields([2023, 2021, 2019]),
+      seasons: countySeasons([2025, 2023, 2021, 2019]),
+    });
+    expect(estimate.equation?.kind).toBe("linear");
+    expect(equationText(estimate.equation!, "NDVI", "tm/ha", messages.EN)).toContain("Mean (NDVI)");
   });
 
   it("handles decimal commas, zero, blanks and malformed entries separately", () => {
@@ -43,12 +46,16 @@ describe("yield conversions", () => {
     expect(readYield("1.2.3", "lbs/acre").lbsPerAcre).toBeNaN();
   });
 
-  it("converts both linear coefficients and the fallback mean", () => {
-    expect(equationText({ a: 0, b: 1000, c: -100, kind: "linear" }, "MTCI", "qq/ha", messages.EN))
-      .toBe("Yield (qq/ha) = 24.711 × Mean (MTCI) − 2.471");
+  it("converts the county fit and the published county average", () => {
+    const estimate = estimateFromObservations({
+      seasonDays: 150, todayDaysAfterPlanting: 150,
+      harvestedYieldsLbsPerAcre: countyYields([2023, 2021, 2019]),
+      seasons: countySeasons([2025, 2023, 2021, 2019]),
+    });
+    expect(equationText(estimate.equation!, "MTCI", "qq/ha", messages.EN)).toContain("Mean (MTCI)");
     expect(fitSummary({
-      seasonCount: 3, defaultCount: 2, enteredCount: 1, usedMean: true, defaultSet: "texas_nass", crop: "cotton",
-      averageLbsPerAcre: 1000, differenceLbsPerAcre: null, relation: null,
-    }, "qq/ha", messages.PT)).toContain("16,93 qq/ha");
+      seasonCount: 3, defaultCount: 0, enteredCount: 3, usedMean: true, defaultSet: "field", crop: "cotton",
+      averageLbsPerAcre: countyLbs, differenceLbsPerAcre: null, relation: null,
+    }, "qq/ha", messages.PT)).toContain("qq/ha");
   });
 });

@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FieldApp } from "@/components/field-app";
 import { messages } from "@/lib/i18n";
 import { POST as yieldPost } from "@/app/api/yield/route";
+import { countyYields } from "./calhoun";
+import { countyPolygon, countyRing } from "./real-data";
 
 vi.mock("@/lib/api-access", () => ({ guardApi: async () => null }));
 
 vi.mock("@/components/map-view", () => ({
   MapView: ({ onComplete }: { onComplete: (ring: number[][]) => void }) =>
-    createElement("button", { id: "draw", onClick: () => onComplete([[-97.69,27.66],[-97.68,27.66],[-97.68,27.67],[-97.69,27.66]]) }),
+    createElement("button", { id: "draw", onClick: () => onComplete(countyRing) }),
 }));
 
 let root: Root;
@@ -38,7 +40,7 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root.render(createElement(FieldApp)));
   act(() => get<HTMLButtonElement>("#draw").click());
-  fill(get<HTMLInputElement>('input[type="date"]'), "2024-03-20");
+  fill(get<HTMLInputElement>('input[type="date"]'), "2024-03-15");
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -65,23 +67,25 @@ describe("two earlier seasons guard in the form", () => {
     choosePreset("Cotton Texas NASS");
     expect(historyInputs().map(input => input.placeholder)).toEqual(["618", "734", "666", "696", "589"]);
     expect(button().disabled).toBe(false);
-    fill(historyInputs()[1], "700");
+    const editedYear = Number(historyInputs()[1].closest("label")?.textContent?.match(/\d{4}/)?.[0]);
+    const editedYield = String(countyYields([editedYear])[0].lbsPerAcre);
+    fill(historyInputs()[1], editedYield);
     choosePreset("Field");
     expect(button().disabled).toBe(true);
     choosePreset("Cotton Texas NASS");
-    expect(historyInputs()[1].value).toBe("700");
+    expect(historyInputs()[1].value).toBe(editedYield);
     act(() => get("#draw").click());
     expect(button().disabled).toBe(true);
     expect(historyInputs().every(input => !input.placeholder)).toBe(true);
   });
 
-  it("accepts large harvests and explains invalid entries", () => {
+  it("accepts published county harvests and explains invalid entries", () => {
     fill(yearsBox(), "2024,2022,2021");
-    fill(historyInputs()[0], "14000");
+    fill(historyInputs()[0], String(countyYields([2022])[0].lbsPerAcre));
     fill(historyInputs()[1], "-1");
     expect(button().disabled).toBe(true);
     expect(get(".season-guard").textContent).toContain("lbs/acre");
-    fill(historyInputs()[1], "12000");
+    fill(historyInputs()[1], String(countyYields([2021])[0].lbsPerAcre));
     expect(button().disabled).toBe(false);
     fill(yearsBox(), "2024,2022");
     expect(get(".season-guard").textContent).toBe(messages.EN.needSeasons);
@@ -98,12 +102,12 @@ describe("two earlier seasons guard in the form", () => {
 });
 
 describe("two earlier seasons guard in POST /api/yield", () => {
-  const polygon = { type: "Polygon", coordinates: [[[-97.69, 27.66], [-97.68, 27.66], [-97.68, 27.67], [-97.69, 27.66]]] };
+  const polygon = countyPolygon;
   const post = (body: Record<string, unknown>, accept = "application/json") =>
     yieldPost(new Request("http://127.0.0.1:3457/api/yield", {
       method: "POST",
       headers: { host: "localhost:3457", origin: "http://localhost:3457", "content-type": "application/json", accept },
-      body: JSON.stringify({ polygon, plantingDate: "2024-03-20", crop: "cotton", seasonDays: 150, ...body }),
+      body: JSON.stringify({ polygon, plantingDate: "2024-03-15", crop: "cotton", seasonDays: 150, ...body }),
     }));
 
   beforeEach(() => {
@@ -126,14 +130,14 @@ describe("two earlier seasons guard in POST /api/yield", () => {
 
   it.each(["cotton", "soybean", "custom", "corn", "winter_wheat", "sorghum"])("rejects missing field history for %s", async crop => {
     const response = await post({ crop, plantingLagDays: 30, includedYears: "2022,2023,2024",
-      yields: [1, 2].map(() => ({ year: 2022, lbsPerAcre: 650 })) });
+      yields: [1, 2].map(() => ({ year: 2022, lbsPerAcre: countyYields([2022])[0].lbsPerAcre })) });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: messages.EN.requiredYields });
   });
 
   it.each([
     ["2024", "field", []],
-    ["2024,2022", "field", [{ year: 2022, lbsPerAcre: 700 }]],
+    ["2024,2022", "field", [{ year: 2022, lbsPerAcre: countyYields([2022])[0].lbsPerAcre }]],
     ["2024,2022", "texas_nass", []],
     ["2022", "field", []],
   ])("rejects includedYears %s (%s) with HTTP 400 before starting a job", async (includedYears, yieldDefault, yields) => {

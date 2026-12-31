@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/yield/route";
 import { satelliteSignal } from "@/lib/satellite-budget";
+import { countyPolygon } from "./real-data";
+import { countyYields } from "./calhoun";
 
 vi.mock("@/lib/api-access", async () => {
   const { claimEstimate } = await import("@/lib/api-limits");
@@ -20,9 +22,9 @@ function request(accept: string) {
   return new Request("http://localhost/api/yield", {
     method: "POST", headers: { accept },
     body: JSON.stringify({
-      plantingDate: "2025-10-15", seasonDays: 120, includedYears: "2022,2023,2024",
-      yields: [2022,2023,2024].map(year => ({ year, lbsPerAcre: 12000 })),
-      polygon: { type: "Polygon", coordinates: [[[-55.72,-12.55],[-55.71,-12.55],[-55.71,-12.54],[-55.72,-12.55]]] },
+      plantingDate: "2025-03-15", seasonDays: 150, includedYears: "2022,2023,2024,2025",
+      yields: countyYields([2022, 2023, 2024]),
+      polygon: countyPolygon,
     }),
   });
 }
