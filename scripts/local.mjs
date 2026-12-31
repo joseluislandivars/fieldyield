@@ -63,7 +63,9 @@ async function start() {
     writeFileSync(stamp, dependencies);
   }
   const build = ".next/.built-local";
-  const source = fingerprint(["package*.json", "*.config.*", "proxy.ts", "tsconfig.json", "{app,lib,components,hooks,types,scripts,data}/**/*.*"]);
+  let commit = "";
+  try { commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(); } catch { /* The local folder may have no git checkout. */ }
+  const source = fingerprint(["package*.json", "*.config.*", "proxy.ts", "tsconfig.json", "{app,lib,components,hooks,types,scripts,data}/**/*.*"]) + commit;
   if (!existsSync(".next/BUILD_ID") || !existsSync(build) || readFileSync(build, "utf8") !== source) {
     npm("run", "build");
     writeFileSync(build, source);
