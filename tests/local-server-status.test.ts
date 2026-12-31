@@ -60,7 +60,7 @@ it("shows the stopped banner after the local server exits and clears it after re
   const port = Number(new URL(url).port);
   const health = await fetch(url + "/api/local-health");
   expect(health.headers.get("cache-control")).toBe("no-store");
-  expect(await health.json()).toEqual({ ok: true, app: "FieldYield", version: "1.1.3" });
+  expect(await health.json()).toEqual({ ok: true, app: "FieldYield", version: "1.1.4" });
 
   const debugPort = 9334;
   const profile = mkdtempSync(path.join(tmpdir(), "fieldyield-status-"));
@@ -76,7 +76,7 @@ it("shows the stopped banner after the local server exits and clears it after re
   await page.send("Page.navigate", { url });
   await waitFor(async () => (await page.eval("document.title")) === "FieldYield", 20_000);
   await delay(1000);
-  expect(await page.eval("document.querySelector('.local-server-banner') === null")).toBe(true);
+  expect(await page.eval("document.querySelector('[role=alert][aria-live=assertive]') === null")).toBe(true);
 
   const boundary = path.join(profile, "calhoun-county.geojson");
   writeFileSync(boundary, JSON.stringify(countyPolygon));
@@ -117,18 +117,18 @@ it("shows the stopped banner after the local server exits and clears it after re
   stopLocal(first.child);
   const stoppedAt = Date.now();
   await waitFor(async () => {
-    const banner = await page.eval("document.querySelector('.local-server-banner')?.textContent ?? ''");
+    const banner = await page.eval("document.querySelector('[role=alert][aria-live=assertive]')?.textContent ?? ''");
     const status = await page.eval("[...document.querySelectorAll('[role=status]')].map((node) => node.textContent).join(' ')");
     return String(banner).includes("FieldYield stopped running") && String(status).includes("Stopped");
   }, 12_000);
   expect(Date.now() - stoppedAt).toBeLessThanOrEqual(12_000);
-  expect(await page.eval("document.querySelector('.local-server-banner button')?.textContent")).toBe("Reload page");
+  expect(await page.eval("document.querySelector('[role=alert][aria-live=assertive] button')?.textContent")).toBe("Reload page");
   expect(await page.eval("document.querySelector('.results-sheet .primary').disabled")).toBe(true);
 
   const second = launchLocal(port);
   children.push(second.child);
   expect(await second.ready()).toBe(url);
-  await waitFor(async () => await page.eval("document.querySelector('.local-server-banner') === null"), 15_000);
+  await waitFor(async () => await page.eval("document.querySelector('[role=alert][aria-live=assertive]') === null"), 15_000);
   expect(await page.eval("document.querySelector('.results-sheet .primary').textContent")).not.toContain("Stopped");
 
   await page.close();

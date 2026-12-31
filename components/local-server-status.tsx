@@ -1,31 +1,14 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { messages } from "@/lib/i18n";
+import { LocalServerStoppedBanner } from "@/components/local-server-status-banner";
 
-const APP_NAME = "FieldYield";
 const POLL_MS = 5000;
 const TIMEOUT_MS = 3000;
 const FAIL_LIMIT = 2;
 
 type Locale = "en" | "es" | "pt";
-
-const TEXT: Record<Locale, { title: string; body: string; reload: string }> = {
-  en: {
-    title: `${APP_NAME} stopped running`,
-    body: `The terminal window that runs ${APP_NAME} was closed, so this page can no longer process files. Open the ${APP_NAME} folder and run \`bash start.sh\` (macOS) or \`Start.cmd\` (Windows), then reload this page.`,
-    reload: "Reload page",
-  },
-  es: {
-    title: `${APP_NAME} dejó de ejecutarse`,
-    body: `Se cerró la ventana de terminal que ejecuta ${APP_NAME}, así que esta página ya no puede procesar archivos. Abre la carpeta de ${APP_NAME} y ejecuta \`bash start.sh\` (macOS) o \`Start.cmd\` (Windows), luego vuelve a cargar esta página.`,
-    reload: "Recargar página",
-  },
-  pt: {
-    title: `${APP_NAME} parou de executar`,
-    body: `A janela do terminal que executa o ${APP_NAME} foi fechada, então esta página não pode mais processar arquivos. Abra a pasta do ${APP_NAME} e execute \`bash start.sh\` (macOS) ou \`Start.cmd\` (Windows), depois recarregue esta página.`,
-    reload: "Recarregar página",
-  },
-};
 
 let stopped = false;
 const listeners = new Set<() => void>();
@@ -137,21 +120,6 @@ export function LocalServerStatus() {
   }, []);
 
   if (!halted) return null;
-  const text = TEXT[locale];
-  return (
-    <div className="local-server-banner banner" role="alert">
-      <svg className="local-server-banner-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" />
-        <line x1="12" y1="8" x2="12" y2="12" />
-        <line x1="12" y1="16" x2="12.01" y2="16" />
-      </svg>
-      <div className="local-server-banner-copy">
-        <strong>{text.title}</strong>
-        <p>{text.body}</p>
-      </div>
-      <button type="button" className="local-server-banner-reload" onClick={() => location.reload()}>
-        {text.reload}
-      </button>
-    </div>
-  );
+  const labels = locale === "es" ? messages.ES : locale === "pt" ? messages.PT : messages.EN;
+  return <LocalServerStoppedBanner title={labels.serverStopped} body={labels.serverStoppedBody} reloadLabel={labels.reloadPage} />;
 }

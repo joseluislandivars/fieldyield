@@ -75,7 +75,7 @@ const en = {
   chart: "Modeled {index} by days after planting", fallback: "Fallback planting date", estimated: "Estimated planting date",
   range: "Enter a yield of zero or more in {unit}.", failed: "Unable to complete the request. Please try again.",
   serverStopped: "FieldYield stopped running",
-  serverStoppedBody: "The terminal window that runs FieldYield was closed, so this page can no longer process files. Open the FieldYield folder and run `bash start.sh` (macOS) or `Start.cmd` (Windows), then reload this page.",
+  serverStoppedBody: "The terminal window that runs FieldYield was closed, so this page can no longer process files. Open the FieldYield folder and run bash start.sh (macOS) or Start.cmd (Windows), then reload this page.",
   reloadPage: "Reload page",
   stopped: "Stopped",
 };

@@ -1069,35 +1069,4 @@ td.num {
   margin: 6px 0;
 }
 
-.local-server-banner {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 300;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: max(10px, env(safe-area-inset-top, 0px)) 14px 10px;
-  border-bottom: 1px solid #ffdad4;
-  background: #fff4f2;
-  color: #9f2d20;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-.local-server-banner-icon { flex: none; margin-top: 2px; }
-.local-server-banner-copy { min-width: 0; flex: 1; }
-.local-server-banner-copy strong { display: block; font-size: 14px; line-height: 1.35; }
-.local-server-banner-copy p { margin: 4px 0 0; font-size: 13px; line-height: 1.4; }
-.local-server-banner-reload {
-  flex: none;
-  height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: rgba(159, 45, 32, 0.1);
-  color: #9f2d20;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-}
 
