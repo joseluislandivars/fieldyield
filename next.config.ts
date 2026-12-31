@@ -1,16 +1,13 @@
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { NextConfig } from "next";
-import { APP_COMMIT } from "./lib/app-commit";
 
 function shortCommit() {
-  try {
-    const fromGit = execSync("git rev-parse --short=7 HEAD", { encoding: "utf8" }).trim();
-    if (fromGit) return fromGit;
-  } catch {
-    // The published build has no git checkout.
+  const commit = execSync("node scripts/resolve-app-commit.mjs", { encoding: "utf8" }).trim();
+  if (!/^[0-9a-f]{7}$/.test(commit)) {
+    throw new Error("Could not resolve the short commit for this build.");
   }
-  return APP_COMMIT;
+  return commit;
 }
 
 const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
